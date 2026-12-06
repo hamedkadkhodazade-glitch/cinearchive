@@ -1,0 +1,76 @@
+@font-face {
+  font-family: Vazirmatn;
+  src: url("Vazirmatn.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  font-family: Vazirmatn, system-ui, sans-serif;
+  --background: #111619;
+  --panel: #1b2327;
+  --ink: #f6f1e8;
+  --muted: #a9b5b9;
+  --accent: #ffad52;
+  --line: #36434a;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--background); color: var(--ink); }
+main { max-width: 1540px; margin: auto; padding: 48px clamp(16px, 5vw, 72px); }
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+.brand { color: var(--accent); text-align: right; letter-spacing: .06em; margin: 0; font-weight: 700; }
+h1 { margin: 4px 0 0; font-size: clamp(1.7rem, 4vw, 3rem); line-height: 1.3; }
+input {
+  color: var(--ink);
+  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 11px 15px;
+  min-height: 46px;
+  border-radius: 9px;
+  width: min(100%, 340px);
+}
+input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+input::placeholder { color: var(--muted); }
+#count { margin: 17px 0 11px; color: var(--muted); font-size: .88rem; }
+#films {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+  gap: clamp(10px, 1.4vw, 20px);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.film {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--panel);
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 275px;
+}
+.poster {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  background: #222c31;
+  color: var(--muted);
+  font-size: .8rem;
+}
+.poster > img { width: 100%; height: 100%; object-fit: cover; }
+.film h2 { margin: 0; padding: 10px 12px; font-size: .96rem; line-height: 1.55; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  main { padding-block: 25px; }
+  input { width: 100%; }
+  #films { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
