@@ -4,23 +4,90 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111619">
-  <title>آرشیو فیلم‌ها · CineArchive</title>
+  <title>آرشیو فیلم و سریال · CineArchive</title>
   <link rel="stylesheet" href="styles.css">
+  <script defer src="api-config.js"></script>
   <script defer src="catalog-data.js"></script>
   <script defer src="catalog.js"></script>
 </head>
 <body>
   <main>
     <header>
-      <div>
+      <div class="brand-block">
         <p class="brand" lang="en" dir="ltr">CineArchive</p>
-        <h1>آرشیو فیلم‌ها</h1>
+        <h1>فهرست فیلم و سریال</h1>
       </div>
-      <input id="search" type="search" placeholder="نام فیلم را جست‌وجو کنید" aria-label="جست‌وجوی نام فیلم">
+      <div class="tools">
+        <input id="search" type="search" placeholder="جست‌وجوی عنوان" aria-label="جست‌وجوی عنوان">
+        <button id="request-missing" class="secondary">درخواست اثر دیگر</button>
+        <button id="track-open" class="secondary">پیگیری درخواست</button>
+        <button id="cart-open" class="accent">درخواست‌های من <span id="cart-count">۰</span></button>
+      </div>
     </header>
-    <p id="count" role="status"></p>
-    <ul id="films" aria-label="فیلم‌های آرشیو"></ul>
+    <nav id="categories" aria-label="دسته‌بندی آثار"></nav>
+    <div class="list-heading">
+      <p id="count" role="status"></p>
+      <label>مرتب‌سازی
+        <select id="sort">
+          <option value="title">نام</option>
+          <option value="year-desc">سال، جدید به قدیم</option>
+          <option value="year-asc">سال، قدیم به جدید</option>
+        </select>
+      </label>
+    </div>
+    <ul id="films" aria-label="آثار آرشیو"></ul>
+    <p id="empty" hidden>اثری با این جست‌وجو پیدا نشد.</p>
     <noscript>برای نمایش فهرست، جاوااسکریپت مرورگر را فعال کنید.</noscript>
   </main>
+
+  <dialog id="detail-dialog" class="modal">
+    <form method="dialog" class="dialog-close"><button aria-label="بستن">×</button></form>
+    <div id="detail-content"></div>
+  </dialog>
+
+  <dialog id="request-dialog" class="modal">
+    <form method="dialog" class="dialog-close"><button aria-label="بستن">×</button></form>
+    <h2>ثبت درخواست آثار انتخاب‌شده</h2>
+    <div id="request-items"></div>
+    <form id="request-form">
+      <label>نام شما <input name="name" maxlength="70" required autocomplete="name" placeholder="نام"></label>
+      <label>توضیح برای درخواست (اختیاری) <textarea name="note" maxlength="800" rows="3"></textarea></label>
+      <button class="accent" type="submit">ثبت درخواست</button>
+      <p id="request-message" role="status"></p>
+    </form>
+  </dialog>
+
+  <dialog id="missing-dialog" class="modal">
+    <form method="dialog" class="dialog-close"><button aria-label="بستن">×</button></form>
+    <h2>درخواست اثر خارج از فهرست</h2>
+    <form id="missing-form">
+      <label>نام فیلم یا سریال <input name="title" maxlength="160" required></label>
+      <label>نوع اثر
+        <select name="kind"><option value="movie">فیلم</option><option value="series">سریال</option></select>
+      </label>
+      <div class="two-fields">
+        <label>فصل (اختیاری)<input name="season" type="number" min="1" max="99"></label>
+        <label>قسمت (اختیاری)<input name="episode" type="number" min="1" max="999"></label>
+      </div>
+      <label>ترجیح صوتی
+        <select name="audio"><option value="any">فرقی ندارد</option><option value="dubbed">دوبله</option><option value="subtitle">زیرنویس</option></select>
+      </label>
+      <label>توضیح (اختیاری)<textarea name="note" maxlength="800" rows="3"></textarea></label>
+      <label>نام شما<input name="name" maxlength="70" required autocomplete="name"></label>
+      <button class="accent" type="submit">ثبت و دریافت کد پیگیری</button>
+      <p id="missing-message" role="status"></p>
+    </form>
+  </dialog>
+
+  <dialog id="tracking-dialog" class="modal">
+    <form method="dialog" class="dialog-close"><button aria-label="بستن">×</button></form>
+    <h2>پیگیری درخواست</h2>
+    <form id="tracking-form">
+      <label>کد پیگیری<input name="code" maxlength="24" required autocomplete="off"></label>
+      <button class="accent" type="submit">بررسی وضعیت</button>
+    </form>
+    <p id="tracking-message" role="status"></p>
+  </dialog>
+  <footer><span>فهرست عمومی CineArchive</span><span id="api-status">در حال بارگذاری فهرست…</span></footer>
 </body>
 </html>
