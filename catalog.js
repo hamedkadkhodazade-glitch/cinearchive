@@ -8,6 +8,7 @@ const number = new Intl.NumberFormat("fa-IR");
 const cart = new Map();
 let activeCategory = "all";
 let renderGeneration = 0;
+let activeSeriesRequest = null;
 const categoryNames = [
   ["all", "همهٔ آثار"], ["foreign_movies", "فیلم‌های خارجی"],
   ["iranian_movies", "فیلم‌های ایرانی"], ["foreign_series", "سریال‌های خارجی"],
@@ -32,10 +33,14 @@ function imageBox(item, className) {
   if (item.image) {
     const img = document.createElement("img");
     img.alt = "پوستر " + item.title;
-    img.loading = "lazy"; img.decoding = "async"; img.src = item.image;
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.src = item.image;
     img.addEventListener("error", function () { box.textContent = "بدون پوستر"; }, { once: true });
     box.append(img);
-  } else box.textContent = "بدون پوستر";
+  } else {
+    box.textContent = "بدون پوستر";
+  }
   return box;
 }
 function metaTags(item) {
@@ -47,31 +52,61 @@ function metaTags(item) {
   if (item.kind === "movie") meta.append(el("span", "", "فیلم"));
   return meta;
 }
+function requestLabel(item) {
+  if (item.kind === "series") return cart.has(item.id) ? "ویرایش قسمت‌ها" : "درخواست";
+  return cart.has(item.id) ? "حذف از درخواست" : "درخواست";
+}
 function card(item) {
   const li = el("li", "film");
   const poster = imageBox(item);
   poster.addEventListener("click", function () { showDetail(item); });
   const body = el("div", "card-content");
   const title = el("button", "card-title", item.title);
-  title.type = "button"; title.addEventListener("click", function () { showDetail(item); });
+  title.type = "button";
+  title.addEventListener("click", function () { showDetail(item); });
   const summary = el("p", "summary", item.overview || "خلاصه‌ای برای این اثر ثبت نشده است.");
-  const add = el("button", "accent card-request", cart.has(item.id) ? "افزوده‌شده به درخواست" : "جزئیات و درخواست");
-  add.type = "button"; add.addEventListener("click", function () { showDetail(item); });
-  body.append(title, metaTags(item), summary, add);
+  const actions = el("div", "card-actions");
+  const details = el("button", "secondary card-details", "جزئیات");
+  details.type = "button";
+  details.addEventListener("click", function () { showDetail(item); });
+  const request = el("button", (cart.has(item.id) ? "secondary" : "accent") + " card-request", requestLabel(item));
+  request.type = "button";
+  request.dataset.workId = String(item.id);
+  request.setAttribute("aria-label", requestLabel(item) + " «" + item.title + "»");
+  request.addEventListener("click", function () { requestWork(item); });
+  actions.append(details, request);
+  body.append(title, metaTags(item), summary, actions);
   li.append(poster, body);
   return li;
 }
+function yearNumber(value) {
+  const western = String(value || "").replace(/[۰-۹]/g, function (digit) {
+    return String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit));
+  }).replace(/[٠-٩]/g, function (digit) {
+    return String("٠١٢٣٤٥٦٧٨٩".indexOf(digit));
+  });
+  const match = western.match(/\d{4}/);
+  return match ? Number(match[0]) : null;
+}
+function compareByYear(a, b, descending) {
+  const yearA = yearNumber(a.year);
+  const yearB = yearNumber(b.year);
+  if (yearA === null && yearB !== null) return 1;
+  if (yearB === null && yearA !== null) return -1;
+  if (yearA !== null && yearB !== null && yearA !== yearB) return descending ? yearB - yearA : yearA - yearB;
+  return String(a.title || "").localeCompare(String(b.title || ""), "fa");
+}
 function selectedWorks() {
   const q = normalize(search.value);
-  let entries = works.filter(function (w) {
+  const entries = works.filter(function (w) {
     const categoryOK = activeCategory === "all" || (w.categories || []).includes(activeCategory);
     const titleOK = !q || normalize(w.title).includes(q);
     return categoryOK && titleOK;
   });
   const mode = document.querySelector("#sort").value;
-  if (mode === "year-desc") entries.sort(function (a,b) { return Number(b.year || 0)-Number(a.year || 0) || a.title.localeCompare(b.title,"fa"); });
-  else if (mode === "year-asc") entries.sort(function (a,b) { return Number(a.year || 0)-Number(b.year || 0) || a.title.localeCompare(b.title,"fa"); });
-  else entries.sort(function (a,b) { return a.title.localeCompare(b.title,"fa"); });
+  if (mode === "year-asc") entries.sort(function (a, b) { return compareByYear(a, b, false); });
+  else if (mode === "title") entries.sort(function (a, b) { return String(a.title || "").localeCompare(String(b.title || ""), "fa"); });
+  else entries.sort(function (a, b) { return compareByYear(a, b, true); });
   return entries;
 }
 function render() {
@@ -104,6 +139,9 @@ function setStatus(node, message, ok) {
   node.className = ok ? "message-ok" : "message-error";
   node.textContent = message;
 }
+function announce(message, ok) {
+  setStatus(document.querySelector("#selection-message"), message, ok);
+}
 function api(path, options) {
   if (!API_URL) return Promise.reject(new Error("ثبت آنلاین درخواست هنوز برای این فهرست پیکربندی نشده است."));
   const init = Object.assign({ headers: { "Content-Type": "application/json" } }, options || {});
@@ -114,7 +152,36 @@ function api(path, options) {
     });
   });
 }
-function setCartCount() { document.querySelector("#cart-count").textContent = number.format(cart.size); }
+function setCartCount() {
+  document.querySelector("#cart-count").textContent = number.format(cart.size);
+}
+function updateRequestButtons(id) {
+  document.querySelectorAll(".card-request").forEach(function (button) {
+    if (button.dataset.workId !== String(id)) return;
+    const item = works.find(function (work) { return String(work.id) === String(id); });
+    if (!item) return;
+    const label = requestLabel(item);
+    button.textContent = label;
+    button.setAttribute("aria-label", label + " «" + item.title + "»");
+    button.classList.toggle("accent", !cart.has(item.id));
+    button.classList.toggle("secondary", cart.has(item.id));
+  });
+}
+function requestWork(item) {
+  if (item.kind === "series") {
+    showSeriesRequest(item);
+    return;
+  }
+  if (cart.has(item.id)) {
+    cart.delete(item.id);
+    announce("«" + item.title + "» از فهرست درخواست حذف شد.", true);
+  } else {
+    cart.set(item.id, { id: item.id, title: item.title, kind: item.kind, seasons: [] });
+    announce("«" + item.title + "» به فهرست درخواست اضافه شد.", true);
+  }
+  setCartCount();
+  updateRequestButtons(item.id);
+}
 function showDetail(item) {
   const root = document.querySelector("#detail-content");
   root.replaceChildren();
@@ -122,64 +189,115 @@ function showDetail(item) {
   head.append(imageBox(item));
   const text = el("div");
   text.append(el("h2", "", item.title), metaTags(item));
-  text.append(el("p", "detail-overview", item.overview || "خلاصه‌ای ثبت نشده است."));
-  const add = el("button", "accent", cart.has(item.id) ? "حذف از درخواست‌ها" : "افزودن به درخواست‌ها");
-  add.type = "button"; add.addEventListener("click", function () {
-    if (cart.has(item.id)) { cart.delete(item.id); setCartCount(); add.textContent = "افزودن به درخواست‌ها"; }
-    else if (item.kind !== "series") { cart.set(item.id, { id: item.id, title: item.title, kind: item.kind, seasons: [] }); setCartCount(); add.textContent = "حذف از درخواست‌ها"; }
-    else add.textContent = "برای سریال، کل سریال یا فصل‌ها را انتخاب کنید.";
-  });
-  text.append(add);
-  if (item.kind === "series") {
-    const whole = el("button", "secondary", "درخواست کل سریال");
-    whole.type = "button";
-    whole.addEventListener("click", function () {
-      cart.set(item.id, { id: item.id, title: item.title, kind: item.kind, seasons: [] });
-      setCartCount(); add.textContent = "حذف از درخواست‌ها";
-    });
-    text.append(whole);
-  }
-  head.append(text); root.append(head);
-  if (item.kind === "series") {
-    const box = el("section", "season-list");
-    box.append(el("h3", "", "انتخاب فصل و قسمت"));
-    const chosen = new Map((cart.get(item.id)?.seasons || []).map(function (s) { return [s.number, new Set(s.episodes)]; }));
-    const seasons = item.seasons || [];
-    for (const season of seasons) {
-      const row = el("div", "season-row");
-      const label = el("span", "", "فصل " + number.format(season.number) + " — " + number.format((season.episodes || []).length) + " قسمت");
-      const toggle = el("button", "secondary", chosen.has(season.number) ? "انتخاب فصل" : "انتخاب قسمت‌ها");
-      toggle.type = "button";
-      const episodes = el("div", "episode-picker");
-      for (const ep of season.episodes || []) {
-        const lab = document.createElement("label");
-        const cb = document.createElement("input"); cb.type = "checkbox"; cb.value = ep.number;
-        cb.checked = chosen.has(season.number) && chosen.get(season.number).has(ep.number);
-        if (ep.available) cb.disabled = false;
-        lab.append(cb, document.createTextNode(" قسمت " + number.format(ep.number) + (ep.available ? "" : " · موجود نیست")));
-        episodes.append(lab);
-      }
-      toggle.addEventListener("click", function () {
-        const boxes = episodes.querySelectorAll('input[type="checkbox"]');
-        const allChecked = Array.from(boxes).every(function (cb) { return cb.checked; });
-        boxes.forEach(function (cb) { cb.checked = !allChecked; });
-      });
-      const save = el("button", "secondary", "ثبت انتخاب این فصل");
-      save.type = "button"; save.addEventListener("click", function () {
-        const nums = Array.from(episodes.querySelectorAll('input:checked')).map(function (cb) { return Number(cb.value); });
-        if (nums.length) chosen.set(season.number, new Set(nums)); else chosen.delete(season.number);
-        const serialized = Array.from(chosen, function (entry) { return { number: entry[0], episodes: Array.from(entry[1]).sort(function(a,b){return a-b;}) }; });
-        if (serialized.length) cart.set(item.id, { id: item.id, title: item.title, kind: item.kind, seasons: serialized });
-        else cart.delete(item.id);
-        setCartCount(); add.textContent = cart.has(item.id) ? "حذف از درخواست‌ها" : "افزودن به درخواست‌ها";
-        if (!serialized.length) add.textContent = "انتخاب فصل یا قسمت برای درخواست لازم است.";
-      });
-      const wrap = el("div");
-      row.append(label, toggle); wrap.append(row, episodes, save); box.append(wrap);
-    }
-    root.append(box);
-  }
+  text.append(el("p", "detail-overview", item.overview || "خلاصه‌ای برای این اثر ثبت نشده است."));
+  head.append(text);
+  root.append(head);
   document.querySelector("#detail-dialog").showModal();
+}
+function syncSeasonToggle(seasonNode) {
+  const all = seasonNode.querySelector(".season-select-all input");
+  const choices = Array.from(seasonNode.querySelectorAll(".episode-choice input"));
+  const selected = choices.filter(function (input) { return input.checked; }).length;
+  all.checked = choices.length > 0 && selected === choices.length;
+  all.indeterminate = selected > 0 && selected < choices.length;
+}
+function syncGlobalToggle() {
+  const all = Array.from(document.querySelectorAll("#series-request-content .episode-choice input"));
+  const button = document.querySelector("#series-select-all");
+  const every = all.length > 0 && all.every(function (input) { return input.checked; });
+  button.textContent = every ? "لغو انتخاب همهٔ قسمت‌ها" : "انتخاب همهٔ قسمت‌ها";
+  button.disabled = all.length === 0;
+}
+function showSeriesRequest(item) {
+  activeSeriesRequest = item;
+  const content = document.querySelector("#series-request-content");
+  const message = document.querySelector("#series-request-message");
+  const seasons = Array.isArray(item.seasons) ? item.seasons : [];
+  const existing = cart.get(item.id);
+  const wholeSeriesSelected = Boolean(existing && existing.kind === "series" && !(existing.seasons || []).length);
+  const chosen = new Map((existing?.seasons || []).map(function (season) {
+    return [Number(season.number), new Set((season.episodes || []).map(Number))];
+  }));
+  content.replaceChildren();
+  message.textContent = "";
+  document.querySelector("#series-request-title").textContent = "درخواست سریال «" + item.title + "»";
+
+  if (!seasons.length) {
+    content.append(el("p", "message-error", "فهرست قسمت‌های این سریال در کاتالوگ موجود نیست. می‌توانید درخواست کل سریال را ثبت کنید."));
+  }
+  for (const season of seasons) {
+    const seasonNumber = Number(season.number);
+    const episodes = Array.isArray(season.episodes) ? season.episodes : [];
+    const group = el("fieldset", "episode-season");
+    group.dataset.seasonNumber = String(seasonNumber);
+    group.append(el("legend", "", "فصل " + number.format(seasonNumber) + " · " + number.format(episodes.length) + " قسمت"));
+    const selectAllLabel = document.createElement("label");
+    selectAllLabel.className = "episode-select-all season-select-all";
+    const seasonAll = document.createElement("input");
+    seasonAll.type = "checkbox";
+    selectAllLabel.append(seasonAll, document.createTextNode("انتخاب همهٔ قسمت‌های این فصل"));
+    group.append(selectAllLabel);
+    const episodeList = el("div", "episode-picker");
+    for (const episode of episodes) {
+      const episodeNumber = Number(episode.number);
+      const label = document.createElement("label");
+      label.className = "episode-choice";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.dataset.episodeNumber = String(episodeNumber);
+      checkbox.checked = wholeSeriesSelected || Boolean(chosen.get(seasonNumber)?.has(episodeNumber));
+      let labelText = "قسمت " + number.format(episodeNumber);
+      if (episode.title) labelText += " · " + episode.title;
+      if (!episode.available) labelText += " · موجود نیست";
+      label.append(checkbox, document.createTextNode(labelText));
+      checkbox.addEventListener("change", function () {
+        syncSeasonToggle(group);
+        syncGlobalToggle();
+      });
+      episodeList.append(label);
+    }
+    seasonAll.addEventListener("change", function () {
+      episodeList.querySelectorAll(".episode-choice input").forEach(function (input) { input.checked = seasonAll.checked; });
+      syncSeasonToggle(group);
+      syncGlobalToggle();
+    });
+    group.append(episodeList);
+    content.append(group);
+    syncSeasonToggle(group);
+  }
+  const noEpisodes = !content.querySelector(".episode-choice input");
+  document.querySelector("#series-request-save").disabled = noEpisodes;
+  document.querySelector("#series-request-whole").disabled = false;
+  syncGlobalToggle();
+  document.querySelector("#series-request-dialog").showModal();
+}
+function saveSeriesSelection() {
+  if (!activeSeriesRequest) return;
+  const seasons = Array.from(document.querySelectorAll("#series-request-content .episode-season")).map(function (group) {
+    const episodes = Array.from(group.querySelectorAll(".episode-choice input:checked"))
+      .map(function (input) { return Number(input.dataset.episodeNumber); })
+      .sort(function (a, b) { return a - b; });
+    return { number: Number(group.dataset.seasonNumber), episodes: episodes };
+  }).filter(function (season) { return season.episodes.length > 0; });
+  if (!seasons.length) {
+    setStatus(document.querySelector("#series-request-message"), "برای ثبت درخواست، دست‌کم یک قسمت را انتخاب کنید یا کل سریال را بخواهید.", false);
+    return;
+  }
+  const item = activeSeriesRequest;
+  cart.set(item.id, { id: item.id, title: item.title, kind: "series", seasons: seasons });
+  setCartCount();
+  updateRequestButtons(item.id);
+  setStatus(document.querySelector("#series-request-message"), "قسمت‌های انتخاب‌شده به فهرست درخواست اضافه شدند.", true);
+  announce("قسمت‌های «" + item.title + "» به فهرست درخواست اضافه شدند.", true);
+}
+function requestWholeSeries() {
+  if (!activeSeriesRequest) return;
+  const item = activeSeriesRequest;
+  cart.set(item.id, { id: item.id, title: item.title, kind: "series", seasons: [] });
+  setCartCount();
+  updateRequestButtons(item.id);
+  setStatus(document.querySelector("#series-request-message"), "درخواست کل سریال به فهرست اضافه شد.", true);
+  announce("درخواست کل سریال «" + item.title + "» به فهرست درخواست اضافه شد.", true);
 }
 function openCart() {
   const list = document.querySelector("#request-items");
@@ -187,52 +305,82 @@ function openCart() {
   for (const item of cart.values()) {
     const row = el("div", "request-row");
     let selection = item.title;
-    if (item.kind === "series") selection += " · " + item.seasons.map(function(s){return "فصل "+number.format(s.number)+": "+s.episodes.map(function(n){return number.format(n);}).join("،");}).join(" | ");
+    if (item.kind === "series") {
+      if (item.seasons && item.seasons.length) {
+        selection += " · " + item.seasons.map(function (season) {
+          return "فصل " + number.format(season.number) + ": " + season.episodes.map(function (episode) { return number.format(episode); }).join("،");
+        }).join(" | ");
+      } else {
+        selection += " · کل سریال";
+      }
+    }
     row.append(el("span", "", selection));
     const remove = el("button", "secondary", "حذف");
-    remove.type = "button"; remove.addEventListener("click", function(){cart.delete(item.id);setCartCount();openCart();});
-    row.append(remove); list.append(row);
+    remove.type = "button";
+    remove.addEventListener("click", function () {
+      cart.delete(item.id);
+      setCartCount();
+      updateRequestButtons(item.id);
+      openCart();
+    });
+    row.append(remove);
+    list.append(row);
   }
   document.querySelector("#request-message").textContent = cart.size ? "" : "هنوز اثری به درخواست اضافه نکرده‌اید.";
   document.querySelector("#request-dialog").showModal();
 }
-document.querySelector("#request-form").addEventListener("submit", function(event) {
+
+document.querySelector("#series-select-all").addEventListener("click", function () {
+  const inputs = Array.from(document.querySelectorAll("#series-request-content .episode-choice input"));
+  const shouldCheck = !inputs.length || !inputs.every(function (input) { return input.checked; });
+  inputs.forEach(function (input) { input.checked = shouldCheck; });
+  document.querySelectorAll("#series-request-content .episode-season").forEach(syncSeasonToggle);
+  syncGlobalToggle();
+});
+document.querySelector("#series-request-save").addEventListener("click", saveSeriesSelection);
+document.querySelector("#series-request-whole").addEventListener("click", requestWholeSeries);
+document.querySelector("#request-form").addEventListener("submit", function (event) {
   event.preventDefault();
   const form = event.currentTarget;
   const message = document.querySelector("#request-message");
   if (!cart.size) { setStatus(message, "ابتدا اثر یا قسمت‌های موردنظر را انتخاب کنید.", false); return; }
   const data = Object.fromEntries(new FormData(form).entries());
-  data.type = "catalog"; data.items = Array.from(cart.values());
-  api("/api/requests", { method:"POST", body:JSON.stringify(data) }).then(function(result) {
+  data.type = "catalog";
+  data.items = Array.from(cart.values());
+  api("/api/requests", { method: "POST", body: JSON.stringify(data) }).then(function (result) {
     setStatus(message, "درخواست ثبت شد. کد پیگیری: " + result.code, true);
-    cart.clear(); setCartCount(); form.reset();
-  }).catch(function(error) { setStatus(message, error.message, false); });
+    const requestedIds = Array.from(cart.keys());
+    cart.clear();
+    setCartCount();
+    requestedIds.forEach(updateRequestButtons);
+    form.reset();
+  }).catch(function (error) { setStatus(message, error.message, false); });
 });
-document.querySelector("#missing-form").addEventListener("submit", function(event) {
+document.querySelector("#missing-form").addEventListener("submit", function (event) {
   event.preventDefault();
   const form = event.currentTarget;
   const message = document.querySelector("#missing-message");
-  const d = Object.fromEntries(new FormData(form).entries());
-  const item = { title:d.title, kind:d.kind, season:d.season ? Number(d.season) : null, episode:d.episode ? Number(d.episode) : null, audio:d.audio };
-  api("/api/requests", { method:"POST", body:JSON.stringify({ type:"missing", name:d.name, note:d.note, items:[item] }) }).then(function(result) {
-    setStatus(message, "درخواست ثبت شد. کد پیگیری: " + result.code, true); form.reset();
-  }).catch(function(error) { setStatus(message, error.message, false); });
+  const data = Object.fromEntries(new FormData(form).entries());
+  const item = { title: data.title, kind: data.kind, season: data.season ? Number(data.season) : null, episode: data.episode ? Number(data.episode) : null, audio: data.audio };
+  api("/api/requests", { method: "POST", body: JSON.stringify({ type: "missing", name: data.name, note: data.note, items: [item] }) }).then(function (result) {
+    setStatus(message, "درخواست ثبت شد. کد پیگیری: " + result.code, true);
+    form.reset();
+  }).catch(function (error) { setStatus(message, error.message, false); });
 });
-document.querySelector("#tracking-form").addEventListener("submit", function(event) {
+document.querySelector("#tracking-form").addEventListener("submit", function (event) {
   event.preventDefault();
   const code = new FormData(event.currentTarget).get("code").trim();
   const message = document.querySelector("#tracking-message");
-  api("/api/requests/" + encodeURIComponent(code)).then(function(result) {
-    const names = {received:"دریافت شد",searching:"در حال پیگیری",ready:"آماده",dispatched:"ارسال شد",unavailable:"فعلاً پیدا نشد",rejected:"بسته شد"};
+  api("/api/requests/" + encodeURIComponent(code)).then(function (result) {
+    const names = { received: "دریافت شد", searching: "در حال پیگیری", ready: "آماده", dispatched: "ارسال شد", unavailable: "فعلاً پیدا نشد", rejected: "بسته شد" };
     setStatus(message, "وضعیت: " + (names[result.status] || result.status) + (result.status_note ? " · " + result.status_note : "") + (result.updated_at ? " · آخرین تغییر: " + new Date(result.updated_at).toLocaleString("fa-IR") : ""), true);
-  }).catch(function(error){setStatus(message,error.message,false);});
+  }).catch(function (error) { setStatus(message, error.message, false); });
 });
 document.querySelector("#cart-open").addEventListener("click", openCart);
-document.querySelector("#request-missing").addEventListener("click", function(){document.querySelector("#missing-dialog").showModal();});
-document.querySelector("#track-open").addEventListener("click", function(){document.querySelector("#tracking-dialog").showModal();});
+document.querySelector("#request-missing").addEventListener("click", function () { document.querySelector("#missing-dialog").showModal(); });
+document.querySelector("#track-open").addEventListener("click", function () { document.querySelector("#tracking-dialog").showModal(); });
 search.addEventListener("input", render);
 document.querySelector("#sort").addEventListener("change", render);
 categories();
 render();
 document.querySelector("#api-status").textContent = API_URL ? "درخواست آنلاین فعال است" : "ثبت آنلاین هنوز تنظیم نشده";
-

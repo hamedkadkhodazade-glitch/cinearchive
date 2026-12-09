@@ -29,12 +29,13 @@
       <p id="count" role="status"></p>
       <label>مرتب‌سازی
         <select id="sort">
+          <option value="year-desc" selected>سال، جدید به قدیم</option>
           <option value="title">نام</option>
-          <option value="year-desc">سال، جدید به قدیم</option>
           <option value="year-asc">سال، قدیم به جدید</option>
         </select>
       </label>
     </div>
+    <p id="selection-message" role="status" aria-live="polite"></p>
     <ul id="films" aria-label="آثار آرشیو"></ul>
     <p id="empty" hidden>اثری با این جست‌وجو پیدا نشد.</p>
     <noscript>برای نمایش فهرست، جاوااسکریپت مرورگر را فعال کنید.</noscript>
@@ -43,6 +44,19 @@
   <dialog id="detail-dialog" class="modal">
     <form method="dialog" class="dialog-close"><button aria-label="بستن">×</button></form>
     <div id="detail-content"></div>
+  </dialog>
+
+  <dialog id="series-request-dialog" class="modal">
+    <form method="dialog" class="dialog-close"><button aria-label="بستن">×</button></form>
+    <h2 id="series-request-title">انتخاب قسمت‌های سریال</h2>
+    <p class="series-request-hint">قسمت‌های موردنظرتان را انتخاب کنید؛ سپس آن‌ها را به فهرست درخواست اضافه کنید.</p>
+    <div id="series-request-content"></div>
+    <div class="series-request-actions">
+      <button id="series-select-all" class="secondary" type="button">انتخاب همهٔ قسمت‌ها</button>
+      <button id="series-request-whole" class="secondary" type="button">درخواست کل سریال</button>
+      <button id="series-request-save" class="accent" type="button">افزودن قسمت‌های انتخاب‌شده</button>
+    </div>
+    <p id="series-request-message" role="status" aria-live="polite"></p>
   </dialog>
 
   <dialog id="request-dialog" class="modal">

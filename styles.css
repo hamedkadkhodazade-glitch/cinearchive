@@ -47,7 +47,11 @@ h1 { margin: 2px 0 0; font-size: clamp(1.6rem, 3vw, 2.5rem); }
 .card-title:hover { color: var(--accent); }
 .meta { display: flex; flex-wrap: wrap; gap: 5px; color: var(--accent); font-size: .8rem; }
 .summary { color: var(--muted); font-size: .82rem; line-height: 1.65; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-height: 4em; }
-.card-request { margin-top: auto; }
+.card-actions { display: flex; gap: 7px; margin-top: auto; }
+.card-actions button { flex: 1; min-width: 0; }
+.card-details { background: transparent; }
+.card-request { white-space: normal; }
+#selection-message { min-height: 1.4em; margin: 0 0 8px; color: var(--success); font-size: .9rem; }
 #empty { text-align: center; padding: 70px 10px; color: var(--muted); }
 footer { position: fixed; bottom: 0; left: 0; right: 0; min-height: 38px; display: flex; justify-content: space-between; gap: 12px; padding: 8px clamp(14px,3vw,42px); background: #0b0f11f2; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; }
 .modal { width: min(760px, calc(100vw - 24px)); max-height: min(88vh, 880px); overflow: auto; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
@@ -64,6 +68,16 @@ footer { position: fixed; bottom: 0; left: 0; right: 0; min-height: 38px; displa
 .season-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border-bottom: 1px solid var(--line); }
 .episode-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px,1fr)); gap: 7px; padding: 9px; }
 .episode-picker label { padding: 7px; background: var(--panel); border-radius: 7px; }
+.series-request-hint { color: var(--muted); line-height: 1.7; }
+.episode-season { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.episode-season legend { padding: 0 6px; color: var(--accent); }
+.episode-select-all { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; color: var(--muted); }
+.episode-select-all input, .episode-choice input { width: auto; accent-color: var(--accent); }
+.episode-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px,1fr)); gap: 7px; }
+.episode-choice { display: flex !important; grid-template-columns: auto 1fr !important; align-items: center; gap: 8px !important; padding: 8px; color: var(--ink) !important; background: var(--panel); border-radius: 7px; }
+.series-request-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.series-request-actions button { flex: 1 1 180px; }
+.request-row span { overflow-wrap: anywhere; }
 .modal form:not(.dialog-close) { display: grid; gap: 12px; }
 .modal form label { display: grid; gap: 6px; color: var(--muted); }
 .two-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -76,12 +90,19 @@ footer { position: fixed; bottom: 0; left: 0; right: 0; min-height: 38px; displa
   .tools { width: 100%; }
   #search { width: 100%; }
   .tools button { flex: 1; }
-  #films { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
-  .film { border-radius: 8px; }
-  .card-content { padding: 7px; }
-  .card-title { font-size: .9rem; }
-  .summary { font-size: .76rem; }
+  #films { display: flex; flex-direction: column; gap: 10px; }
+  .film { display: grid; grid-template-columns: minmax(88px, 29vw) minmax(0,1fr); align-items: stretch; border-radius: 8px; contain-intrinsic-block-size: auto 250px; }
+  .film > .poster { width: 100%; aspect-ratio: 2 / 3; align-self: start; }
+  .card-content { min-width: 0; padding: 8px; }
+  .card-title { min-height: 0; font-size: .92rem; }
+  .summary { min-height: 0; font-size: .78rem; -webkit-line-clamp: 5; }
+  .card-actions { flex-wrap: wrap; }
+  .card-actions button { padding: 8px 6px; font-size: .8rem; }
   .detail-head { grid-template-columns: 100px 1fr; gap: 12px; }
+  .detail-head .poster { width: 100%; }
   .modal { padding: 15px; }
+  .episode-picker { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .series-request-actions { flex-direction: column; }
+  .series-request-actions button { width: 100%; }
   footer { font-size: .69rem; }
 }
