@@ -80,7 +80,7 @@
         <select name="kind"><option value="movie">فیلم</option><option value="series">سریال</option></select>
       </label>
       <div class="two-fields">
-        <label>فصل (اختیاری)<input name="season" type="number" min="1" max="99"></label>
+        <label>فصل (اختیاری)<input name="season" type="number" min="0" max="99"></label>
         <label>قسمت (اختیاری)<input name="episode" type="number" min="1" max="999"></label>
       </div>
       <label>ترجیح صوتی
@@ -97,7 +97,7 @@
     <form method="dialog" class="dialog-close"><button aria-label="بستن">×</button></form>
     <h2>پیگیری درخواست</h2>
     <form id="tracking-form">
-      <label>کد پیگیری<input name="code" maxlength="24" required autocomplete="off"></label>
+      <label>کد پیگیری خصوصی<input name="code" maxlength="64" required autocomplete="off" dir="ltr"></label>
       <button class="accent" type="submit">بررسی وضعیت</button>
     </form>
     <p id="tracking-message" role="status"></p>

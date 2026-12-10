@@ -83,6 +83,7 @@ footer { position: fixed; bottom: 0; left: 0; right: 0; min-height: 38px; displa
 .two-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .request-row { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; margin: 8px 0; padding: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .message-ok { color: var(--success); }
+.message-ok bdi { overflow-wrap: anywhere; user-select: all; }
 .message-error { color: var(--danger); }
 #request-items:empty { display: none; }
 @media (max-width: 600px) {

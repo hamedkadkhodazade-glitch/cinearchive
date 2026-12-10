@@ -6,6 +6,7 @@ const grid = document.querySelector("#films");
 const categoryBar = document.querySelector("#categories");
 const number = new Intl.NumberFormat("fa-IR");
 const cart = new Map();
+const submissions = new WeakMap();
 let activeCategory = "all";
 let renderGeneration = 0;
 let activeSeriesRequest = null;
@@ -152,6 +153,34 @@ function api(path, options) {
     });
   });
 }
+async function submitRequest(form, data, message, done = () => {}) {
+  const previous = submissions.get(form);
+  if (previous?.pending) return;
+  const button = form.querySelector('button[type="submit"]');
+  const fingerprint = JSON.stringify(data);
+  const id = previous?.fingerprint === fingerprint ? previous.id : (globalThis.crypto?.randomUUID?.() || "");
+  submissions.set(form, { fingerprint, id, pending: true });
+  button.disabled = true;
+  setStatus(message, "در حال ثبت درخواست…", true);
+  try {
+    const result = await api("/api/requests", {
+      method: "POST",
+      body: JSON.stringify({ ...data, submission_id: id })
+    });
+    const tracking = el("bdi", "", result.tracking_code || result.code);
+    tracking.dir = "ltr";
+    setStatus(message, "درخواست ثبت شد. کد پیگیری را نگه دارید: ", true);
+    message.append(tracking);
+    submissions.delete(form);
+    done();
+    form.reset();
+  } catch (error) {
+    submissions.set(form, { fingerprint, id, pending: false });
+    setStatus(message, error.message, false);
+  } finally {
+    button.disabled = false;
+  }
+}
 function setCartCount() {
   document.querySelector("#cart-count").textContent = number.format(cart.size);
 }
@@ -230,7 +259,9 @@ function showSeriesRequest(item) {
     const episodes = Array.isArray(season.episodes) ? season.episodes : [];
     const group = el("fieldset", "episode-season");
     group.dataset.seasonNumber = String(seasonNumber);
-    group.append(el("legend", "", "فصل " + number.format(seasonNumber) + " · " + number.format(episodes.length) + " قسمت"));
+    const seasonTitle = seasonNumber === -1 ? "بدون شمارهٔ فصل"
+      : seasonNumber === 0 ? "قسمت‌های ویژه" : "فصل " + number.format(seasonNumber);
+    group.append(el("legend", "", seasonTitle + " · " + number.format(episodes.length) + " قسمت"));
     const selectAllLabel = document.createElement("label");
     selectAllLabel.className = "episode-select-all season-select-all";
     const seasonAll = document.createElement("input");
@@ -346,15 +377,13 @@ document.querySelector("#request-form").addEventListener("submit", function (eve
   if (!cart.size) { setStatus(message, "ابتدا اثر یا قسمت‌های موردنظر را انتخاب کنید.", false); return; }
   const data = Object.fromEntries(new FormData(form).entries());
   data.type = "catalog";
-  data.items = Array.from(cart.values());
-  api("/api/requests", { method: "POST", body: JSON.stringify(data) }).then(function (result) {
-    setStatus(message, "درخواست ثبت شد. کد پیگیری: " + result.code, true);
-    const requestedIds = Array.from(cart.keys());
-    cart.clear();
+  const requested = new Map(cart);
+  data.items = Array.from(requested.values());
+  submitRequest(form, data, message, function () {
+    requested.forEach(function (item, id) { if (cart.get(id) === item) cart.delete(id); });
     setCartCount();
-    requestedIds.forEach(updateRequestButtons);
-    form.reset();
-  }).catch(function (error) { setStatus(message, error.message, false); });
+    requested.forEach(function (_, id) { updateRequestButtons(id); });
+  });
 });
 document.querySelector("#missing-form").addEventListener("submit", function (event) {
   event.preventDefault();
@@ -362,10 +391,7 @@ document.querySelector("#missing-form").addEventListener("submit", function (eve
   const message = document.querySelector("#missing-message");
   const data = Object.fromEntries(new FormData(form).entries());
   const item = { title: data.title, kind: data.kind, season: data.season ? Number(data.season) : null, episode: data.episode ? Number(data.episode) : null, audio: data.audio };
-  api("/api/requests", { method: "POST", body: JSON.stringify({ type: "missing", name: data.name, note: data.note, items: [item] }) }).then(function (result) {
-    setStatus(message, "درخواست ثبت شد. کد پیگیری: " + result.code, true);
-    form.reset();
-  }).catch(function (error) { setStatus(message, error.message, false); });
+  submitRequest(form, { type: "missing", name: data.name, note: data.note, items: [item] }, message);
 });
 document.querySelector("#tracking-form").addEventListener("submit", function (event) {
   event.preventDefault();
