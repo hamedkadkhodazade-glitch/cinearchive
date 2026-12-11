@@ -6,9 +6,65 @@
   <meta name="theme-color" content="#111619">
   <title>آرشیو فیلم و سریال · CineArchive</title>
   <link rel="stylesheet" href="styles.css">
-  <script defer src="api-config.js"></script>
-  <script defer src="catalog-data.js"></script>
-  <script defer src="catalog.js"></script>
+  <script>
+    (function () {
+      var freshKey = Date.now().toString(36) + Math.random().toString(36).slice(2);
+
+      function loadFreshScript(filename) {
+        return new Promise(function (resolve, reject) {
+          var script = document.createElement("script");
+          var url = new URL(filename, document.baseURI);
+          url.searchParams.set("_fresh", freshKey);
+          script.src = url.href;
+          script.async = true;
+          script.onload = resolve;
+          script.onerror = function () { reject(new Error(filename)); };
+          document.head.appendChild(script);
+        });
+      }
+
+      function fetchFreshData() {
+        var url = new URL("catalog-data.js", document.baseURI);
+        url.searchParams.set("_fresh", freshKey);
+        return fetch(url.href, { cache: "no-store" }).then(function (response) {
+          if (!response.ok) throw new Error("catalog-data.js");
+          return response.text();
+        }).then(function (source) {
+          var prefix = "window.cineArchiveWorks = ";
+          source = source.trim();
+          if (!source.startsWith(prefix) || !source.endsWith(";")) {
+            throw new Error("Invalid catalogue data");
+          }
+          var data = JSON.parse(source.slice(prefix.length, -1));
+          if (!Array.isArray(data)) throw new Error("Invalid catalogue data");
+          window.cineArchiveWorks = data;
+        });
+      }
+
+      function start() {
+        loadFreshScript("api-config.js")
+          .then(function () {
+            return location.protocol === "file:"
+              ? loadFreshScript("catalog-data.js")
+              : fetchFreshData();
+          })
+          .then(function () { return loadFreshScript("catalog.js"); })
+          .catch(function () {
+            var status = document.getElementById("api-status");
+            if (status) {
+              status.textContent = "بارگذاری فهرست ناموفق بود؛ اتصال اینترنت را بررسی و صفحه را دوباره بارگذاری کنید.";
+              status.setAttribute("role", "alert");
+            }
+          });
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", start, { once: true });
+      } else {
+        start();
+      }
+    })();
+  </script>
 </head>
 <body>
   <main>

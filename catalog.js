@@ -242,6 +242,12 @@ function showSeriesRequest(item) {
   const content = document.querySelector("#series-request-content");
   const message = document.querySelector("#series-request-message");
   const seasons = Array.isArray(item.seasons) ? item.seasons : [];
+  const availableSeasons = seasons.map(function (season) {
+    return Object.assign({}, season, {
+      episodes: (Array.isArray(season.episodes) ? season.episodes : [])
+        .filter(function (episode) { return episode && episode.available === true; })
+    });
+  }).filter(function (season) { return season.episodes.length > 0; });
   const existing = cart.get(item.id);
   const wholeSeriesSelected = Boolean(existing && existing.kind === "series" && !(existing.seasons || []).length);
   const chosen = new Map((existing?.seasons || []).map(function (season) {
@@ -251,12 +257,12 @@ function showSeriesRequest(item) {
   message.textContent = "";
   document.querySelector("#series-request-title").textContent = "درخواست سریال «" + item.title + "»";
 
-  if (!seasons.length) {
-    content.append(el("p", "message-error", "فهرست قسمت‌های این سریال در کاتالوگ موجود نیست. می‌توانید درخواست کل سریال را ثبت کنید."));
+  if (!availableSeasons.length) {
+    content.append(el("p", "message-error", "در حال حاضر قسمتی از این سریال در آرشیو موجود نیست. می‌توانید درخواست کل سریال را ثبت کنید."));
   }
-  for (const season of seasons) {
+  for (const season of availableSeasons) {
     const seasonNumber = Number(season.number);
-    const episodes = Array.isArray(season.episodes) ? season.episodes : [];
+    const episodes = season.episodes;
     const group = el("fieldset", "episode-season");
     group.dataset.seasonNumber = String(seasonNumber);
     const seasonTitle = seasonNumber === -1 ? "بدون شمارهٔ فصل"
@@ -279,7 +285,6 @@ function showSeriesRequest(item) {
       checkbox.checked = wholeSeriesSelected || Boolean(chosen.get(seasonNumber)?.has(episodeNumber));
       let labelText = "قسمت " + number.format(episodeNumber);
       if (episode.title) labelText += " · " + episode.title;
-      if (!episode.available) labelText += " · موجود نیست";
       label.append(checkbox, document.createTextNode(labelText));
       checkbox.addEventListener("change", function () {
         syncSeasonToggle(group);
