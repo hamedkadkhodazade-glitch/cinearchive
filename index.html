@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111619">
-  <title>آرشیو فیلم و سریال · CineArchive</title>
+  <title>Kadkhoda Media Manager | درخواست فیلم و سریال</title>
   <link rel="stylesheet" href="styles.css">
   <script>
     (function () {
@@ -41,7 +41,27 @@
         });
       }
 
+      function setupStickyCatalog() {
+        var shell = document.getElementById("catalog-sticky");
+        if (!shell) return;
+        var compactAt = 72;
+        function updateCompactState() {
+          var compact = window.matchMedia("(max-width: 720px)").matches && window.scrollY > compactAt;
+          shell.classList.toggle("is-compact", compact);
+        }
+        window.addEventListener("scroll", updateCompactState, { passive: true });
+        window.addEventListener("resize", updateCompactState, { passive: true });
+        updateCompactState();
+      }
+
       function start() {
+        setupStickyCatalog();
+        var stylesheet = document.querySelector('link[rel="stylesheet"]');
+        if (stylesheet) {
+          var styleUrl = new URL(stylesheet.href);
+          styleUrl.searchParams.set("_fresh", freshKey);
+          stylesheet.href = styleUrl.href;
+        }
         loadFreshScript("api-config.js")
           .then(function () {
             return location.protocol === "file:"
@@ -68,28 +88,32 @@
 </head>
 <body>
   <main>
-    <header>
-      <div class="brand-block">
-        <p class="brand" lang="en" dir="ltr">CineArchive</p>
-        <h1>فهرست فیلم و سریال</h1>
+    <div class="catalog-sticky" id="catalog-sticky">
+      <header>
+        <div class="brand-block">
+          <p class="brand" lang="en" dir="ltr">Kadkhoda Media Manager</p>
+          <h1><span class="desktop-title">فهرست فیلم و سریال</span><span class="mobile-title">فیلم و سریال</span></h1>
+        </div>
+        <div class="tools">
+          <input id="search" type="search" placeholder="جست‌وجوی عنوان" aria-label="جست‌وجوی عنوان">
+          <nav class="request-actions" aria-label="دسترسی سریع به درخواست‌ها">
+            <button id="request-missing" class="secondary" type="button" aria-label="درخواست اثر دیگر"><span class="desktop-action-label">درخواست اثر دیگر</span><span class="mobile-action-label">اثر دیگر</span></button>
+            <button id="track-open" class="secondary" type="button" aria-label="پیگیری درخواست"><span class="desktop-action-label">پیگیری درخواست</span><span class="mobile-action-label">پیگیری</span></button>
+            <button id="cart-open" class="accent" type="button" aria-label="نمایش درخواست‌های من"><span class="desktop-action-label">درخواست‌های من</span><span class="mobile-action-label">درخواست‌ها</span> <span id="cart-count">۰</span></button>
+          </nav>
+        </div>
+      </header>
+      <nav id="categories" aria-label="دسته‌بندی آثار"></nav>
+      <div class="list-heading">
+        <p id="count" role="status"></p>
+        <label>مرتب‌سازی
+          <select id="sort">
+            <option value="year-desc" selected>سال، جدید به قدیم</option>
+            <option value="title">نام</option>
+            <option value="year-asc">سال، قدیم به جدید</option>
+          </select>
+        </label>
       </div>
-      <div class="tools">
-        <input id="search" type="search" placeholder="جست‌وجوی عنوان" aria-label="جست‌وجوی عنوان">
-        <button id="request-missing" class="secondary">درخواست اثر دیگر</button>
-        <button id="track-open" class="secondary">پیگیری درخواست</button>
-        <button id="cart-open" class="accent">درخواست‌های من <span id="cart-count">۰</span></button>
-      </div>
-    </header>
-    <nav id="categories" aria-label="دسته‌بندی آثار"></nav>
-    <div class="list-heading">
-      <p id="count" role="status"></p>
-      <label>مرتب‌سازی
-        <select id="sort">
-          <option value="year-desc" selected>سال، جدید به قدیم</option>
-          <option value="title">نام</option>
-          <option value="year-asc">سال، قدیم به جدید</option>
-        </select>
-      </label>
     </div>
     <p id="selection-message" role="status" aria-live="polite"></p>
     <ul id="films" aria-label="آثار آرشیو"></ul>
@@ -158,6 +182,6 @@
     </form>
     <p id="tracking-message" role="status"></p>
   </dialog>
-  <footer><span>فهرست عمومی CineArchive</span><span id="api-status">در حال بارگذاری فهرست…</span></footer>
+  <footer><span>فهرست عمومی Kadkhoda Media Manager</span><a class="privacy-link" href="privacy.html">حریم خصوصی</a><span id="api-status">در حال بارگذاری فهرست…</span></footer>
 </body>
 </html>
