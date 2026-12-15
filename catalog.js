@@ -5,47 +5,17 @@ const count = document.querySelector("#count");
 const grid = document.querySelector("#films");
 const categoryBar = document.querySelector("#categories");
 const number = new Intl.NumberFormat("fa-IR");
-const PROFILE_LIST_KEY = "cinearchive.customer-profiles.v1";
-const ACTIVE_PROFILE_KEY = "cinearchive.active-customer.v1";
+const cart = new Map();
 const submissions = new WeakMap();
-function readLocalProfiles() {
-  try {
-    const value = JSON.parse(localStorage.getItem(PROFILE_LIST_KEY) || "[]");
-    return Array.isArray(value) ? value.filter(function (profile) {
-      return profile && /^[a-f0-9]{64}$/i.test(String(profile.token || ""))
-        && typeof profile.name === "string";
-    }).map(function (profile) {
-      return {
-        token: String(profile.token).toLowerCase(),
-        name: profile.name.slice(0, 70),
-        cart: Array.isArray(profile.cart) ? profile.cart : [],
-        cartVersion: Number(profile.cartVersion || 0),
-        requests: []
-      };
-    }) : [];
-  } catch (_) { return []; }
-}
-function readActiveProfileToken() {
-  try { return String(localStorage.getItem(ACTIVE_PROFILE_KEY) || "").toLowerCase(); }
-  catch (_) { return ""; }
-}
-let customerProfiles = readLocalProfiles();
-let activeProfile = customerProfiles.find(function (profile) {
-  return profile.token === readActiveProfileToken();
-}) || null;
-const cart = new Map((activeProfile?.cart || []).filter(function (item) {
-  return item && item.id !== undefined && item.id !== null;
-}).map(function (item) { return [String(item.id), item]; }));
-let cartSaveTimer = 0;
-let cartSyncChain = Promise.resolve();
 let activeCategory = "all";
 let renderGeneration = 0;
 let activeSeriesRequest = null;
 const categoryNames = [
-  ["all", "همهٔ آثار"], ["ongoing_series", "سریال‌های در حال انتشار"],
-  ["foreign_movies", "فیلم‌های خارجی"], ["iranian_movies", "فیلم‌های ایرانی"],
-  ["foreign_series", "سریال‌های خارجی"], ["iranian_series", "سریال‌های ایرانی"],
-  ["animation", "انیمیشن"], ["documentary", "مستندها"]
+  ["all", "همهٔ آثار"], ["foreign_movies", "فیلم‌های خارجی"],
+  ["iranian_movies", "فیلم‌های ایرانی"], ["foreign_series", "سریال‌های خارجی"],
+  ["iranian_series", "سریال‌های ایرانی"], ["ongoing_series", "سریال‌های در حال انتشار"],
+  ["animation", "انیمیشن"],
+  ["documentary", "مستندها"]
 ];
 
 function normalize(text) {
@@ -185,9 +155,7 @@ function announce(message, ok) {
 }
 function api(path, options) {
   if (!API_URL) return Promise.reject(new Error("ثبت آنلاین درخواست هنوز برای این فهرست پیکربندی نشده است."));
-  const init = Object.assign({ headers: {} }, options || {});
-  init.headers = Object.assign({ "Content-Type": "application/json" }, init.headers || {});
-  if (activeProfile?.token) init.headers.Authorization = "Bearer " + activeProfile.token;
+  const init = Object.assign({ headers: { "Content-Type": "application/json" } }, options || {});
   return fetch(API_URL + path, init).then(function (response) {
     return response.json().catch(function () { return {}; }).then(function (data) {
       if (!response.ok) throw new Error(data.error || "ارتباط با سامانه درخواست برقرار نشد.");
@@ -215,7 +183,6 @@ async function submitRequest(form, data, message, done = () => {}) {
     message.append(tracking);
     submissions.delete(form);
     done();
-    refreshCustomerHistory();
     form.reset();
   } catch (error) {
     submissions.set(form, { fingerprint, id, pending: false });
@@ -227,217 +194,6 @@ async function submitRequest(form, data, message, done = () => {}) {
 function setCartCount() {
   document.querySelector("#cart-count").textContent = number.format(cart.size);
 }
-function saveLocalProfiles() {
-  try {
-    const saved = customerProfiles.map(function (profile) {
-      return {
-        token: profile.token,
-        name: profile.name,
-        cart: Array.from((profile.token === activeProfile?.token ? cart : new Map(
-          (profile.cart || []).filter(function (item) { return item && item.id !== undefined; })
-            .map(function (item) { return [String(item.id), item]; })
-        )).values()),
-        cartVersion: Number(profile.cartVersion || 0)
-      };
-    });
-    localStorage.setItem(PROFILE_LIST_KEY, JSON.stringify(saved));
-    if (activeProfile) localStorage.setItem(ACTIVE_PROFILE_KEY, activeProfile.token);
-  } catch (_) {
-    const status = document.querySelector("#customer-message");
-    if (status) setStatus(status, "مرورگر اجازهٔ ذخیره‌سازی محلی را نداد؛ فهرست موقت فقط تا زمان بازبودن صفحه باقی می‌ماند.", false);
-  }
-}
-function newCustomerToken() {
-  const bytes = new Uint8Array(32);
-  if (!globalThis.crypto?.getRandomValues) throw new Error("مرورگر امن برای ساخت پروفایل در دسترس نیست.");
-  globalThis.crypto.getRandomValues(bytes);
-  return Array.from(bytes).map(function (value) { return value.toString(16).padStart(2, "0"); }).join("");
-}
-function setProfileLabel() {
-  const button = document.querySelector("#customer-open");
-  const label = document.querySelector("#customer-open-label");
-  if (activeProfile) {
-    label.textContent = activeProfile.name;
-    button.setAttribute("aria-label", "پروفایل مشتری: " + activeProfile.name);
-    document.querySelector("#request-customer").textContent = "درخواست با نام «" + activeProfile.name + "» ثبت می‌شود.";
-    document.querySelector("#missing-customer").textContent = "درخواست با نام «" + activeProfile.name + "» ثبت می‌شود.";
-  } else {
-    label.textContent = "ورود مشتری";
-    button.setAttribute("aria-label", "ورود به فهرست شخصی مشتری");
-    document.querySelector("#request-customer").textContent = "";
-    document.querySelector("#missing-customer").textContent = "";
-  }
-}
-function applyCart(items) {
-  cart.clear();
-  (Array.isArray(items) ? items : []).forEach(function (item) {
-    if (item && item.id !== undefined && item.id !== null) cart.set(String(item.id), item);
-  });
-  setCartCount();
-  render();
-}
-function persistCart() {
-  if (!activeProfile) return;
-  activeProfile.cart = Array.from(cart.values());
-  activeProfile.cartVersion = Math.max(Date.now(), Number(activeProfile.cartVersion || 0) + 1);
-  saveLocalProfiles();
-  if (!API_URL) return;
-  const token = activeProfile.token;
-  const version = activeProfile.cartVersion;
-  const items = Array.from(cart.values());
-  clearTimeout(cartSaveTimer);
-  cartSaveTimer = setTimeout(function () {
-    cartSyncChain = cartSyncChain.catch(function () {}).then(async function () {
-      if (!activeProfile || activeProfile.token !== token) return;
-      try {
-        const result = await api("/api/customer/cart", {
-          method: "PUT",
-          body: JSON.stringify({ items: items, version: version })
-        });
-        if (result.cart_version > version && activeProfile?.token === token && activeProfile.cartVersion === version) {
-          activeProfile.cartVersion = Number(result.cart_version);
-          activeProfile.cart = result.cart || [];
-          applyCart(activeProfile.cart);
-          saveLocalProfiles();
-        }
-      } catch (_) {
-        // Keep the local copy. The next visit will retry cloud synchronization.
-      }
-    });
-  }, 160);
-}
-function setHistory(requests) {
-  if (!activeProfile) return;
-  activeProfile.requests = Array.isArray(requests) ? requests : [];
-  saveLocalProfiles();
-  renderCustomerHistory(activeProfile.requests);
-}
-function renderCustomerHistory(requests) {
-  const section = document.querySelector("#customer-history-section");
-  const target = document.querySelector("#customer-history");
-  target.replaceChildren();
-  if (!activeProfile) { section.hidden = true; return; }
-  section.hidden = false;
-  const statusNames = {
-    received: "دریافت شد", searching: "در حال پیگیری", ready: "آماده",
-    dispatched: "ارسال شد", unavailable: "فعلاً پیدا نشد", rejected: "بسته شد"
-  };
-  if (!requests || !requests.length) {
-    target.append(el("p", "series-request-hint", "هنوز درخواستی با این پروفایل ثبت نشده است."));
-    return;
-  }
-  for (const request of requests) {
-    const row = el("article", "customer-history-row");
-    const names = (request.items || []).map(function (item) {
-      let title = item.title || "اثر";
-      if (item.seasons?.length) {
-        title += " · " + item.seasons.map(function (season) {
-          return "فصل " + number.format(season.number) + ": " + (season.episodes || []).map(function (episode) {
-            return number.format(episode);
-          }).join("، ");
-        }).join(" | ");
-      }
-      return title;
-    });
-    row.append(el("p", "", names.join("، ") || "درخواست اثر دیگر"));
-    const date = request.created_at ? new Date(request.created_at).toLocaleDateString("fa-IR") : "";
-    row.append(el("p", "", "وضعیت: " + (statusNames[request.status] || "دریافت شد") + (date ? " · " + date : "")));
-    if (request.status_note) row.append(el("p", "", request.status_note));
-    if (request.tracking_code) {
-      const codeLine = el("p", "", "کد پیگیری: ");
-      const code = el("bdi", "", request.tracking_code);
-      code.dir = "ltr";
-      codeLine.append(code);
-      row.append(codeLine);
-    }
-    target.append(row);
-  }
-}
-async function refreshCustomerHistory() {
-  if (!activeProfile || !API_URL) return;
-  const token = activeProfile.token;
-  try {
-    const result = await api("/api/customer/profile");
-    if (activeProfile?.token === token) setHistory(result.requests || []);
-  } catch (_) {}
-}
-function renderCustomerSwitchList() {
-  const list = document.querySelector("#customer-switch-list");
-  list.replaceChildren();
-  customerProfiles.filter(function (profile) {
-    return profile.token !== activeProfile?.token;
-  }).forEach(function (profile) {
-    const button = el("button", "secondary", "ادامه با " + profile.name);
-    button.type = "button";
-    button.addEventListener("click", function () { activateCustomer(profile, true); });
-    list.append(button);
-  });
-}
-function openCustomerDialog(firstVisit) {
-  const dialog = document.querySelector("#customer-dialog");
-  const first = Boolean(firstVisit || !activeProfile);
-  document.querySelector("#customer-dialog-title").textContent = first ? "برای شروع، نامتان را وارد کنید." : "پروفایل مشتری";
-  document.querySelector("#customer-welcome").textContent = first
-    ? "نام را فقط یک بار وارد کنید. در همین مرورگر، فهرست درخواست‌ها و درخواست‌های ثبت‌شده برای مراجعهٔ بعدی نگه داشته می‌شوند؛ رمز و پیامک لازم نیست."
-    : "مشتری فعلی: " + activeProfile.name + ". دفعهٔ بعد در همین مرورگر خودکار شناخته می‌شوید.";
-  document.querySelector("#customer-close-form").hidden = first;
-  document.querySelector("#customer-name-label").firstChild.textContent = first ? "نام شما " : "افزودن مشتری جدید ";
-  document.querySelector("#customer-submit").textContent = first ? "ادامه" : "افزودن مشتری جدید";
-  document.querySelector("#customer-form").reset();
-  document.querySelector("#customer-message").textContent = "";
-  renderCustomerSwitchList();
-  renderCustomerHistory(activeProfile?.requests || []);
-  if (!dialog.open) dialog.showModal();
-}
-async function activateCustomer(profile, closeDialog) {
-  activeProfile = profile;
-  if (!customerProfiles.some(function (item) { return item.token === profile.token; })) customerProfiles.unshift(profile);
-  try { localStorage.setItem(ACTIVE_PROFILE_KEY, profile.token); } catch (_) {}
-  applyCart(profile.cart || []);
-  setProfileLabel();
-  saveLocalProfiles();
-  if (API_URL) {
-    try {
-      await api("/api/customer/profile", {
-        method: "POST",
-        body: JSON.stringify({ token: profile.token, name: profile.name })
-      });
-      const remote = await api("/api/customer/profile");
-      if (activeProfile?.token !== profile.token) return;
-      if (Number(remote.cart_version || 0) > Number(profile.cartVersion || 0)) {
-        profile.cartVersion = Number(remote.cart_version);
-        profile.cart = Array.isArray(remote.cart) ? remote.cart : [];
-        applyCart(profile.cart);
-        saveLocalProfiles();
-      } else if (Number(profile.cartVersion || 0) > Number(remote.cart_version || 0)) {
-        const queued = await api("/api/customer/cart", {
-          method: "PUT",
-          body: JSON.stringify({ items: profile.cart || [], version: profile.cartVersion })
-        });
-        if (!queued.saved && Number(queued.cart_version || 0) > profile.cartVersion) {
-          profile.cartVersion = Number(queued.cart_version);
-          profile.cart = queued.cart || [];
-          applyCart(profile.cart);
-          saveLocalProfiles();
-        }
-      }
-      if (activeProfile?.token !== profile.token) return;
-      profile.name = remote.name || profile.name;
-      setHistory(remote.requests || []);
-      setProfileLabel();
-      document.querySelector("#api-status").textContent = "پروفایل و درخواست‌ها همگام شد";
-    } catch (error) {
-      document.querySelector("#api-status").textContent = "همگام‌سازی آنلاین در دسترس نیست؛ فهرست این دستگاه نگه داشته شد";
-      const message = document.querySelector("#customer-message");
-      if (message) setStatus(message, "فعلاً اتصال به فضای آنلاین برقرار نشد؛ اطلاعات این مرورگر نگه داشته شد و دوباره تلاش می‌کنیم.", false);
-    }
-  } else {
-    document.querySelector("#api-status").textContent = "پروفایل فقط در همین مرورگر ذخیره می‌شود";
-  }
-  renderCustomerSwitchList();
-  if (closeDialog) document.querySelector("#customer-dialog").close();
-}
-
 function updateRequestButtons(id) {
   document.querySelectorAll(".card-request").forEach(function (button) {
     if (button.dataset.workId !== String(id)) return;
@@ -464,7 +220,6 @@ function requestWork(item) {
   }
   setCartCount();
   updateRequestButtons(item.id);
-  persistCart();
 }
 function showDetail(item) {
   const root = document.querySelector("#detail-content");
@@ -578,7 +333,6 @@ function saveSeriesSelection() {
   cart.set(item.id, { id: item.id, title: item.title, kind: "series", seasons: seasons });
   setCartCount();
   updateRequestButtons(item.id);
-  persistCart();
   setStatus(document.querySelector("#series-request-message"), "قسمت‌های انتخاب‌شده به فهرست درخواست اضافه شدند.", true);
   announce("قسمت‌های «" + item.title + "» به فهرست درخواست اضافه شدند.", true);
 }
@@ -588,7 +342,6 @@ function requestWholeSeries() {
   cart.set(item.id, { id: item.id, title: item.title, kind: "series", seasons: [] });
   setCartCount();
   updateRequestButtons(item.id);
-  persistCart();
   setStatus(document.querySelector("#series-request-message"), "درخواست کل سریال به فهرست اضافه شد.", true);
   announce("درخواست کل سریال «" + item.title + "» به فهرست درخواست اضافه شد.", true);
 }
@@ -614,7 +367,6 @@ function openCart() {
       cart.delete(item.id);
       setCartCount();
       updateRequestButtons(item.id);
-      persistCart();
       openCart();
     });
     row.append(remove);
@@ -639,7 +391,6 @@ document.querySelector("#request-form").addEventListener("submit", function (eve
   const message = document.querySelector("#request-message");
   if (!cart.size) { setStatus(message, "ابتدا اثر یا قسمت‌های موردنظر را انتخاب کنید.", false); return; }
   const data = Object.fromEntries(new FormData(form).entries());
-  data.name = activeProfile?.name || "";
   data.type = "catalog";
   const requested = new Map(cart);
   data.items = Array.from(requested.values());
@@ -647,7 +398,6 @@ document.querySelector("#request-form").addEventListener("submit", function (eve
     requested.forEach(function (item, id) { if (cart.get(id) === item) cart.delete(id); });
     setCartCount();
     requested.forEach(function (_, id) { updateRequestButtons(id); });
-    persistCart();
   });
 });
 document.querySelector("#missing-form").addEventListener("submit", function (event) {
@@ -656,7 +406,7 @@ document.querySelector("#missing-form").addEventListener("submit", function (eve
   const message = document.querySelector("#missing-message");
   const data = Object.fromEntries(new FormData(form).entries());
   const item = { title: data.title, kind: data.kind, season: data.season ? Number(data.season) : null, episode: data.episode ? Number(data.episode) : null, audio: data.audio };
-  submitRequest(form, { type: "missing", name: activeProfile?.name || "", note: data.note, items: [item] }, message);
+  submitRequest(form, { type: "missing", name: data.name, note: data.note, items: [item] }, message);
 });
 document.querySelector("#tracking-form").addEventListener("submit", function (event) {
   event.preventDefault();
@@ -668,41 +418,10 @@ document.querySelector("#tracking-form").addEventListener("submit", function (ev
   }).catch(function (error) { setStatus(message, error.message, false); });
 });
 document.querySelector("#cart-open").addEventListener("click", openCart);
-document.querySelector("#customer-open").addEventListener("click", function () { openCustomerDialog(false); });
-document.querySelector("#customer-dialog").addEventListener("cancel", function (event) {
-  if (!activeProfile) event.preventDefault();
-});
-document.querySelector("#customer-form").addEventListener("submit", async function (event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const name = String(new FormData(form).get("name") || "").trim().slice(0, 70);
-  const message = document.querySelector("#customer-message");
-  if (!name) { setStatus(message, "نامتان را وارد کنید.", false); return; }
-  const button = document.querySelector("#customer-submit");
-  button.disabled = true;
-  try {
-    const profile = {
-      token: newCustomerToken(),
-      name: name,
-      cart: [],
-      cartVersion: 0,
-      requests: []
-    };
-    customerProfiles.unshift(profile);
-    await activateCustomer(profile, true);
-  } catch (error) {
-    setStatus(message, error.message || "ساخت پروفایل انجام نشد.", false);
-  } finally { button.disabled = false; }
-});
 document.querySelector("#request-missing").addEventListener("click", function () { document.querySelector("#missing-dialog").showModal(); });
 document.querySelector("#track-open").addEventListener("click", function () { document.querySelector("#tracking-dialog").showModal(); });
 search.addEventListener("input", render);
 document.querySelector("#sort").addEventListener("change", render);
 categories();
 render();
-document.querySelector("#api-status").textContent = API_URL ? "درگاه آنلاین درخواست فعال است" : "ثبت آنلاین هنوز تنظیم نشده";
-if (activeProfile) {
-  activateCustomer(activeProfile, false);
-} else {
-  openCustomerDialog(true);
-}
+document.querySelector("#api-status").textContent = API_URL ? "درخواست آنلاین فعال است" : "ثبت آنلاین هنوز تنظیم نشده";
