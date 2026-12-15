@@ -39,7 +39,9 @@ const cart = new Map((activeProfile?.cart || []).filter(function (item) {
 let cartSaveTimer = 0;
 let cartSyncChain = Promise.resolve();
 let activeCategory = "all";
-let renderGeneration = 0;
+let currentPage = 1;
+const CARDS_PER_PAGE = 49;
+const detailLoads = new Map();
 let activeSeriesRequest = null;
 const categoryNames = [
   ["all", "همهٔ آثار"], ["ongoing_series", "سریال‌های در حال انتشار"],
@@ -151,28 +153,31 @@ function selectedWorks() {
   return entries;
 }
 function render() {
-  const current = ++renderGeneration;
   const matches = selectedWorks();
+  const totalPages = Math.max(1, Math.ceil(matches.length / CARDS_PER_PAGE));
+  currentPage = Math.min(currentPage, totalPages);
   count.textContent = number.format(matches.length) + " اثر";
   document.querySelector("#empty").hidden = matches.length > 0;
-  grid.replaceChildren();
-  let offset = 0;
-  function appendBatch() {
-    if (current !== renderGeneration) return;
-    const batch = document.createDocumentFragment();
-    const end = Math.min(offset + 72, matches.length);
-    for (; offset < end; offset++) batch.append(card(matches[offset]));
-    grid.append(batch);
-    if (offset < matches.length) requestAnimationFrame(appendBatch);
-  }
-  appendBatch();
+  const batch = document.createDocumentFragment();
+  const start = (currentPage - 1) * CARDS_PER_PAGE;
+  for (const item of matches.slice(start, start + CARDS_PER_PAGE)) batch.append(card(item));
+  grid.replaceChildren(batch);
+  document.querySelector("#page-status").textContent = "صفحهٔ " + number.format(currentPage) + " از " + number.format(totalPages);
+  document.querySelector("#page-prev").disabled = currentPage <= 1;
+  document.querySelector("#page-next").disabled = currentPage >= totalPages;
+  document.querySelector("#pagination").hidden = matches.length <= CARDS_PER_PAGE;
+}
+function changePage(delta) {
+  currentPage += delta;
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 function categories() {
   categoryBar.replaceChildren();
   for (const pair of categoryNames) {
     const b = el("button", activeCategory === pair[0] ? "active" : "", pair[1]);
     b.type = "button";
-    b.addEventListener("click", function () { activeCategory = pair[0]; categories(); render(); });
+    b.addEventListener("click", function () { activeCategory = pair[0]; currentPage = 1; categories(); render(); });
     categoryBar.append(b);
   }
 }
@@ -188,12 +193,18 @@ function api(path, options) {
   const init = Object.assign({ headers: {} }, options || {});
   init.headers = Object.assign({ "Content-Type": "application/json" }, init.headers || {});
   if (activeProfile?.token) init.headers.Authorization = "Bearer " + activeProfile.token;
+  const controller = new AbortController();
+  const timeout = setTimeout(function () { controller.abort(); }, 12000);
+  init.signal = controller.signal;
   return fetch(API_URL + path, init).then(function (response) {
     return response.json().catch(function () { return {}; }).then(function (data) {
       if (!response.ok) throw new Error(data.error || "ارتباط با سامانه درخواست برقرار نشد.");
       return data;
     });
-  });
+  }).catch(function (error) {
+    if (error.name === "AbortError") throw new Error("پاسخ سرور طول کشید؛ دوباره تلاش کنید.");
+    throw error;
+  }).finally(function () { clearTimeout(timeout); });
 }
 async function submitRequest(form, data, message, done = () => {}) {
   const previous = submissions.get(form);
@@ -389,13 +400,18 @@ function openCustomerDialog(firstVisit) {
   renderCustomerHistory(activeProfile?.requests || []);
   if (!dialog.open) dialog.showModal();
 }
-async function activateCustomer(profile, closeDialog) {
+function activateCustomer(profile, closeDialog) {
   activeProfile = profile;
   if (!customerProfiles.some(function (item) { return item.token === profile.token; })) customerProfiles.unshift(profile);
   try { localStorage.setItem(ACTIVE_PROFILE_KEY, profile.token); } catch (_) {}
   applyCart(profile.cart || []);
   setProfileLabel();
   saveLocalProfiles();
+  renderCustomerSwitchList();
+  if (closeDialog) document.querySelector("#customer-dialog").close();
+  syncCustomer(profile);
+}
+async function syncCustomer(profile) {
   if (API_URL) {
     try {
       await api("/api/customer/profile", {
@@ -434,8 +450,6 @@ async function activateCustomer(profile, closeDialog) {
   } else {
     document.querySelector("#api-status").textContent = "پروفایل فقط در همین مرورگر ذخیره می‌شود";
   }
-  renderCustomerSwitchList();
-  if (closeDialog) document.querySelector("#customer-dialog").close();
 }
 
 function updateRequestButtons(id) {
@@ -466,7 +480,26 @@ function requestWork(item) {
   updateRequestButtons(item.id);
   persistCart();
 }
-function showDetail(item) {
+function fullItem(item) {
+  if (!item.detail_file) return Promise.resolve(item);
+  if (window.cineArchiveDetails?.[String(item.id)]) return Promise.resolve(window.cineArchiveDetails[String(item.id)]);
+  if (!detailLoads.has(item.detail_file)) {
+    detailLoads.set(item.detail_file, new Promise(function (resolve, reject) {
+      const script = document.createElement("script");
+      const url = new URL(item.detail_file, document.baseURI);
+      if (window.CINEARCHIVE_DATA_VERSION) url.searchParams.set("v", window.CINEARCHIVE_DATA_VERSION);
+      script.src = url.href;
+      script.onload = resolve;
+      script.onerror = function () { detailLoads.delete(item.detail_file); reject(new Error("اطلاعات کامل این اثر بارگذاری نشد؛ دوباره تلاش کنید.")); };
+      document.head.appendChild(script);
+    }));
+  }
+  return detailLoads.get(item.detail_file).then(function () {
+    return window.cineArchiveDetails?.[String(item.id)] || item;
+  });
+}
+async function showDetail(item) {
+  try { item = await fullItem(item); } catch (error) { announce(error.message, false); return; }
   const root = document.querySelector("#detail-content");
   root.replaceChildren();
   const head = el("div", "detail-head");
@@ -492,7 +525,8 @@ function syncGlobalToggle() {
   button.textContent = every ? "لغو انتخاب همهٔ قسمت‌ها" : "انتخاب همهٔ قسمت‌ها";
   button.disabled = all.length === 0;
 }
-function showSeriesRequest(item) {
+async function showSeriesRequest(item) {
+  try { item = await fullItem(item); } catch (error) { announce(error.message, false); return; }
   activeSeriesRequest = item;
   const content = document.querySelector("#series-request-content");
   const message = document.querySelector("#series-request-message");
@@ -689,15 +723,21 @@ document.querySelector("#customer-form").addEventListener("submit", async functi
       requests: []
     };
     customerProfiles.unshift(profile);
-    await activateCustomer(profile, true);
+    activateCustomer(profile, true);
   } catch (error) {
     setStatus(message, error.message || "ساخت پروفایل انجام نشد.", false);
   } finally { button.disabled = false; }
 });
 document.querySelector("#request-missing").addEventListener("click", function () { document.querySelector("#missing-dialog").showModal(); });
 document.querySelector("#track-open").addEventListener("click", function () { document.querySelector("#tracking-dialog").showModal(); });
-search.addEventListener("input", render);
-document.querySelector("#sort").addEventListener("change", render);
+let searchTimer = 0;
+search.addEventListener("input", function () {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(function () { currentPage = 1; render(); }, 180);
+});
+document.querySelector("#sort").addEventListener("change", function () { currentPage = 1; render(); });
+document.querySelector("#page-prev").addEventListener("click", function () { changePage(-1); });
+document.querySelector("#page-next").addEventListener("click", function () { changePage(1); });
 categories();
 render();
 document.querySelector("#api-status").textContent = API_URL ? "درگاه آنلاین درخواست فعال است" : "ثبت آنلاین هنوز تنظیم نشده";
