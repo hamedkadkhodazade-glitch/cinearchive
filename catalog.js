@@ -13,7 +13,8 @@ let activeSeriesRequest = null;
 const categoryNames = [
   ["all", "همهٔ آثار"], ["foreign_movies", "فیلم‌های خارجی"],
   ["iranian_movies", "فیلم‌های ایرانی"], ["foreign_series", "سریال‌های خارجی"],
-  ["iranian_series", "سریال‌های ایرانی"], ["animation", "انیمیشن"],
+  ["iranian_series", "سریال‌های ایرانی"], ["ongoing_series", "سریال‌های در حال انتشار"],
+  ["animation", "انیمیشن"],
   ["documentary", "مستندها"]
 ];
 
@@ -50,6 +51,12 @@ function metaTags(item) {
   if (item.dub === "dubbed") meta.append(el("span", "", "دوبله"));
   else if (item.dub === "subtitle") meta.append(el("span", "", "زیرنویس"));
   if (item.kind === "series") meta.append(el("span", "", "سریال"));
+  if (item.kind === "series" && item.release_status === "ongoing") meta.append(el("span", "", "در حال انتشار"));
+  if (item.latest_episode) {
+    const season = number.format(item.latest_episode.season);
+    const episode = number.format(item.latest_episode.episode);
+    meta.append(el("span", "", "فصل " + season + "، قسمت " + episode));
+  }
   if (item.kind === "movie") meta.append(el("span", "", "فیلم"));
   return meta;
 }
@@ -107,7 +114,10 @@ function selectedWorks() {
   const mode = document.querySelector("#sort").value;
   if (mode === "year-asc") entries.sort(function (a, b) { return compareByYear(a, b, false); });
   else if (mode === "title") entries.sort(function (a, b) { return String(a.title || "").localeCompare(String(b.title || ""), "fa"); });
-  else entries.sort(function (a, b) { return compareByYear(a, b, true); });
+  else if (mode === "year-desc") entries.sort(function (a, b) { return compareByYear(a, b, true); });
+  else entries.sort(function (a, b) {
+    return String(b.added || "").localeCompare(String(a.added || "")) || String(a.title || "").localeCompare(String(b.title || ""), "fa");
+  });
   return entries;
 }
 function render() {

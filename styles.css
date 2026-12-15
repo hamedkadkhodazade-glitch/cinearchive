@@ -29,6 +29,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 main { max-width: 1640px; margin: auto; padding: 24px clamp(14px, 3vw, 42px) 90px; }
 header { display: flex; justify-content: space-between; align-items: end; gap: 18px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 18px; }
 .brand { color: var(--accent); margin: 0; letter-spacing: .06em; font-weight: 700; }
+.download-link { display: inline-block; margin-top: 6px; color: var(--accent); font-size: .88rem; font-weight: 700; text-decoration: none; }
+.download-link:hover, .download-link:focus-visible { text-decoration: underline; }
 h1 { margin: 2px 0 0; font-size: clamp(1.6rem, 3vw, 2.5rem); }
 .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 #search { width: clamp(250px, 35vw, 540px); }
