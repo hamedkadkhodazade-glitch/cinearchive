@@ -188,13 +188,13 @@ function setStatus(node, message, ok) {
 function announce(message, ok) {
   setStatus(document.querySelector("#selection-message"), message, ok);
 }
-function api(path, options) {
+function api(path, options, timeoutMs = 20000) {
   if (!API_URL) return Promise.reject(new Error("ثبت آنلاین درخواست هنوز برای این فهرست پیکربندی نشده است."));
   const init = Object.assign({ headers: {} }, options || {});
   init.headers = Object.assign({ "Content-Type": "application/json" }, init.headers || {});
   if (activeProfile?.token) init.headers.Authorization = "Bearer " + activeProfile.token;
   const controller = new AbortController();
-  const timeout = setTimeout(function () { controller.abort(); }, 12000);
+  const timeout = setTimeout(function () { controller.abort(); }, timeoutMs);
   init.signal = controller.signal;
   return fetch(API_URL + path, init).then(function (response) {
     return response.json().catch(function () { return {}; }).then(function (data) {
@@ -202,29 +202,57 @@ function api(path, options) {
       return data;
     });
   }).catch(function (error) {
-    if (error.name === "AbortError") throw new Error("پاسخ سرور طول کشید؛ دوباره تلاش کنید.");
+    if (error.name === "AbortError") {
+      const timedOut = new Error("پاسخ سرور طول کشید؛ دوباره تلاش کنید.");
+      timedOut.retryable = true;
+      throw timedOut;
+    }
     throw error;
   }).finally(function () { clearTimeout(timeout); });
+}
+const PENDING_SUBMISSION_KEY = "cinearchive.pending-submission.v1";
+function readPendingSubmission(fingerprint) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PENDING_SUBMISSION_KEY) || "null");
+    if (saved?.fingerprint === fingerprint && Date.now() - saved.at < 86400000) return saved.id || "";
+  } catch (_) {}
+  return "";
+}
+function savePendingSubmission(fingerprint, id) {
+  try { localStorage.setItem(PENDING_SUBMISSION_KEY, JSON.stringify({ fingerprint, id, at: Date.now() })); } catch (_) {}
+}
+function clearPendingSubmission(fingerprint) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PENDING_SUBMISSION_KEY) || "null");
+    if (saved?.fingerprint === fingerprint) localStorage.removeItem(PENDING_SUBMISSION_KEY);
+  } catch (_) {}
 }
 async function submitRequest(form, data, message, done = () => {}) {
   const previous = submissions.get(form);
   if (previous?.pending) return;
   const button = form.querySelector('button[type="submit"]');
   const fingerprint = JSON.stringify(data);
-  const id = previous?.fingerprint === fingerprint ? previous.id : (globalThis.crypto?.randomUUID?.() || "");
+  const id = previous?.fingerprint === fingerprint ? previous.id : (readPendingSubmission(fingerprint) || globalThis.crypto?.randomUUID?.() || "");
+  savePendingSubmission(fingerprint, id);
   submissions.set(form, { fingerprint, id, pending: true });
   button.disabled = true;
   setStatus(message, "در حال ثبت درخواست…", true);
   try {
-    const result = await api("/api/requests", {
-      method: "POST",
-      body: JSON.stringify({ ...data, submission_id: id })
-    });
+    const payload = { method: "POST", body: JSON.stringify({ ...data, submission_id: id }) };
+    let result;
+    try {
+      result = await api("/api/requests", payload, 30000);
+    } catch (error) {
+      if (!error.retryable) throw error;
+      setStatus(message, "پاسخ دیر رسید؛ نتیجهٔ همین درخواست دوباره بررسی می‌شود…", true);
+      result = await api("/api/requests", payload, 30000);
+    }
     const tracking = el("bdi", "", result.tracking_code || result.code);
     tracking.dir = "ltr";
     setStatus(message, "درخواست ثبت شد. کد پیگیری را نگه دارید: ", true);
     message.append(tracking);
     submissions.delete(form);
+    clearPendingSubmission(fingerprint);
     done();
     refreshCustomerHistory();
     form.reset();
