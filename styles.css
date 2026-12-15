@@ -231,3 +231,22 @@ footer { position: fixed; bottom: 0; left: 0; right: 0; min-height: 38px; displa
     transition: padding .16s ease, gap .16s ease, opacity .16s ease;
   }
 }
+
+#customer-open { flex: 0 0 auto; padding: 8px 11px; }
+.customer-mobile-icon { display: none; }
+.customer-request-owner { margin: 0; color: var(--accent); }
+.customer-switch-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.customer-switch-list button { flex: 1 1 160px; }
+.customer-history-section { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 10px; }
+.customer-history-section h3 { margin: 0 0 8px; font-size: 1rem; }
+.customer-history-row { padding: 10px; margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.customer-history-row p { margin: 3px 0; color: var(--muted); line-height: 1.65; }
+.customer-history-row bdi { color: var(--accent); overflow-wrap: anywhere; user-select: all; }
+#customer-message { margin: 0; }
+@media (max-width: 720px) {
+  #customer-open { width: 40px; min-height: 40px; padding: 6px 4px; }
+  #customer-open-label { display: none; }
+  .customer-mobile-icon { display: inline; }
+}
+
+#customer-close-form[hidden] { display: none; }
