@@ -11,11 +11,10 @@ let activeCategory = "all";
 let renderGeneration = 0;
 let activeSeriesRequest = null;
 const categoryNames = [
-  ["all", "همهٔ آثار"], ["foreign_movies", "فیلم‌های خارجی"],
-  ["iranian_movies", "فیلم‌های ایرانی"], ["foreign_series", "سریال‌های خارجی"],
-  ["iranian_series", "سریال‌های ایرانی"], ["ongoing_series", "سریال‌های در حال انتشار"],
-  ["animation", "انیمیشن"],
-  ["documentary", "مستندها"]
+  ["all", "همهٔ آثار"], ["ongoing_series", "سریال‌های در حال انتشار"],
+  ["foreign_movies", "فیلم‌های خارجی"], ["iranian_movies", "فیلم‌های ایرانی"],
+  ["foreign_series", "سریال‌های خارجی"], ["iranian_series", "سریال‌های ایرانی"],
+  ["animation", "انیمیشن"], ["documentary", "مستندها"]
 ];
 
 function normalize(text) {
