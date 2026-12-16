@@ -600,8 +600,7 @@ async function showSeriesRequest(item) {
       checkbox.type = "checkbox";
       checkbox.dataset.episodeNumber = String(episodeNumber);
       checkbox.checked = wholeSeriesSelected || Boolean(chosen.get(seasonNumber)?.has(episodeNumber));
-      let labelText = "قسمت " + number.format(episodeNumber);
-      if (episode.title) labelText += " · " + episode.title;
+      const labelText = "قسمت " + number.format(episodeNumber);
       label.append(checkbox, document.createTextNode(labelText));
       checkbox.addEventListener("change", function () {
         syncSeasonToggle(group);
