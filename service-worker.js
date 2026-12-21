@@ -1,6 +1,10 @@
-const CACHE = "cinearchive-public-v1";
+const CACHE = "cinearchive-public-v2";
 self.addEventListener("activate", function (event) {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (key) {
+      return key.startsWith("cinearchive-public-") && key !== CACHE;
+    }).map(function (key) { return caches.delete(key); }));
+  }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener("fetch", function (event) {
   if (event.request.method !== "GET") return;

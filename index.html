@@ -8,36 +8,16 @@
   <link rel="stylesheet" href="styles.css">
   <script>
     (function () {
-      var freshKey = Date.now().toString(36) + Math.random().toString(36).slice(2);
-
-      function loadFreshScript(filename) {
+      function loadScript(filename, version) {
         return new Promise(function (resolve, reject) {
           var script = document.createElement("script");
           var url = new URL(filename, document.baseURI);
-          url.searchParams.set("_fresh", freshKey);
+          if (version) url.searchParams.set("v", version);
           script.src = url.href;
           script.async = true;
           script.onload = resolve;
           script.onerror = function () { reject(new Error(filename)); };
           document.head.appendChild(script);
-        });
-      }
-
-      function fetchFreshData() {
-        var url = new URL("catalog-data.js", document.baseURI);
-        url.searchParams.set("_fresh", freshKey);
-        return fetch(url.href, { cache: "no-store" }).then(function (response) {
-          if (!response.ok) throw new Error("catalog-data.js");
-          return response.text();
-        }).then(function (source) {
-          var prefix = "window.cineArchiveWorks = ";
-          source = source.trim();
-          if (!source.startsWith(prefix) || !source.endsWith(";")) {
-            throw new Error("Invalid catalogue data");
-          }
-          var data = JSON.parse(source.slice(prefix.length, -1));
-          if (!Array.isArray(data)) throw new Error("Invalid catalogue data");
-          window.cineArchiveWorks = data;
         });
       }
 
@@ -56,26 +36,30 @@
 
       function start() {
         setupStickyCatalog();
-        var stylesheet = document.querySelector('link[rel="stylesheet"]');
-        if (stylesheet) {
-          var styleUrl = new URL(stylesheet.href);
-          styleUrl.searchParams.set("_fresh", freshKey);
-          stylesheet.href = styleUrl.href;
-        }
-        loadFreshScript("api-config.js")
-          .then(function () {
-            return location.protocol === "file:"
-              ? loadFreshScript("catalog-data.js")
-              : fetchFreshData();
-          })
-          .then(function () { return loadFreshScript("catalog.js"); })
-          .catch(function () {
-            var status = document.getElementById("api-status");
-            if (status) {
-              status.textContent = "بارگذاری فهرست ناموفق بود؛ اتصال اینترنت را بررسی و صفحه را دوباره بارگذاری کنید.";
-              status.setAttribute("role", "alert");
-            }
-          });
+        var manifest = location.protocol === "file:"
+          ? Promise.resolve({ version: "" })
+          : fetch("catalog-manifest.json", { cache: "no-store" }).then(function (response) {
+              if (!response.ok) throw new Error("catalog-manifest.json");
+              return response.json();
+            });
+        manifest.then(function (info) {
+          window.CINEARCHIVE_DATA_VERSION = info.version || "";
+          var stylesheet = document.querySelector('link[rel="stylesheet"]');
+          if (stylesheet && info.version) stylesheet.href = "styles.css?v=" + encodeURIComponent(info.version);
+          return loadScript("api-config.js", info.version)
+            .then(function () { return loadScript("catalog-data.js", info.version); })
+            .then(function () { return loadScript("catalog.js", info.version); });
+        }).then(function () {
+          if ("serviceWorker" in navigator && location.protocol === "https:") {
+            navigator.serviceWorker.register("service-worker.js").catch(function () {});
+          }
+        }).catch(function () {
+          var status = document.getElementById("api-status");
+          if (status) {
+            status.textContent = "بارگذاری فهرست ناموفق بود؛ اتصال اینترنت را بررسی و صفحه را دوباره بارگذاری کنید.";
+            status.setAttribute("role", "alert");
+          }
+        });
       }
 
       if (document.readyState === "loading") {
@@ -93,9 +77,12 @@
         <div class="brand-block">
           <p class="brand" lang="en" dir="ltr">Kadkhoda Media Manager</p>
           <h1><span class="desktop-title">فهرست فیلم و سریال</span><span class="mobile-title">فیلم و سریال</span></h1>
-          <a id="android-download" class="download-link" href="downloads/kadkhoda-media-manager.apk" download hidden>دانلود برنامهٔ اندروید (APK)</a>
+          <a id="android-download" class="download-link" href="downloads/kadkhoda-media-manager.apk" download>دانلود برنامهٔ اندروید (APK)</a>
         </div>
         <div class="tools">
+          <button id="customer-open" class="secondary" type="button" aria-label="پروفایل مشتری">
+            <span id="customer-open-label">ورود مشتری</span><span class="customer-mobile-icon" aria-hidden="true">👤</span>
+          </button>
           <input id="search" type="search" placeholder="جست‌وجوی عنوان" aria-label="جست‌وجوی عنوان">
           <nav class="request-actions" aria-label="دسترسی سریع به درخواست‌ها">
             <button id="request-missing" class="secondary" type="button" aria-label="درخواست اثر دیگر"><span class="desktop-action-label">درخواست اثر دیگر</span><span class="mobile-action-label">اثر دیگر</span></button>
@@ -109,19 +96,38 @@
         <p id="count" role="status"></p>
         <label>مرتب‌سازی
           <select id="sort">
-            <option value="added-desc" selected>تازه اضافه‌شده‌ها</option>
-            <option value="year-desc">سال، جدید به قدیم</option>
-            <option value="title">نام</option>
-            <option value="year-asc">سال، قدیم به جدید</option>
+            <option value="added-desc" selected>زمان اضافه‌شدن</option>
+            <option value="year-desc">سال ساخت</option>
           </select>
         </label>
       </div>
     </div>
     <p id="selection-message" role="status" aria-live="polite"></p>
     <ul id="films" aria-label="آثار آرشیو"></ul>
+    <nav id="pagination" class="pagination" aria-label="صفحه‌های فهرست">
+      <button id="page-prev" class="secondary" type="button">صفحهٔ قبل</button>
+      <span id="page-status" aria-live="polite"></span>
+      <button id="page-next" class="secondary" type="button">صفحهٔ بعد</button>
+    </nav>
     <p id="empty" hidden>اثری با این جست‌وجو پیدا نشد.</p>
     <noscript>برای نمایش فهرست، جاوااسکریپت مرورگر را فعال کنید.</noscript>
   </main>
+
+  <dialog id="customer-dialog" class="modal">
+    <form method="dialog" class="dialog-close" id="customer-close-form"><button aria-label="بستن">×</button></form>
+    <h2 id="customer-dialog-title">پروفایل مشتری</h2>
+    <p id="customer-welcome" class="series-request-hint"></p>
+    <div id="customer-switch-list" class="customer-switch-list"></div>
+    <form id="customer-form">
+      <label id="customer-name-label">نام شما <input name="name" maxlength="70" required autocomplete="name" placeholder="نام"></label>
+      <button id="customer-submit" class="accent" type="submit">ادامه</button>
+      <p id="customer-message" role="status" aria-live="polite"></p>
+    </form>
+    <section id="customer-history-section" class="customer-history-section" hidden>
+      <h3>درخواست‌های ثبت‌شدهٔ شما</h3>
+      <div id="customer-history"></div>
+    </section>
+  </dialog>
 
   <dialog id="detail-dialog" class="modal">
     <form method="dialog" class="dialog-close"><button aria-label="بستن">×</button></form>
@@ -146,7 +152,7 @@
     <h2>ثبت درخواست آثار انتخاب‌شده</h2>
     <div id="request-items"></div>
     <form id="request-form">
-      <label>نام شما <input name="name" maxlength="70" required autocomplete="name" placeholder="نام"></label>
+      <p id="request-customer" class="customer-request-owner"></p>
       <label>توضیح برای درخواست (اختیاری) <textarea name="note" maxlength="800" rows="3"></textarea></label>
       <button class="accent" type="submit">ثبت درخواست</button>
       <p id="request-message" role="status"></p>
@@ -169,7 +175,7 @@
         <select name="audio"><option value="any">فرقی ندارد</option><option value="dubbed">دوبله</option><option value="subtitle">زیرنویس</option></select>
       </label>
       <label>توضیح (اختیاری)<textarea name="note" maxlength="800" rows="3"></textarea></label>
-      <label>نام شما<input name="name" maxlength="70" required autocomplete="name"></label>
+      <p id="missing-customer" class="customer-request-owner"></p>
       <button class="accent" type="submit">ثبت و دریافت کد پیگیری</button>
       <p id="missing-message" role="status"></p>
     </form>
