@@ -1,4 +1,4 @@
-const CACHE = "cinearchive-public-v2";
+const CACHE = "cinearchive-public-v3";
 self.addEventListener("activate", function (event) {
   event.waitUntil(caches.keys().then(function (keys) {
     return Promise.all(keys.filter(function (key) {
@@ -19,3 +19,4 @@ self.addEventListener("fetch", function (event) {
     return response;
   }));
 });
+
