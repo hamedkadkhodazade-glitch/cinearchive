@@ -1,4 +1,4 @@
-const CACHE = "cinearchive-public-v4";
+const CACHE = "cinearchive-public-v3";
 self.addEventListener("activate", function (event) {
   event.waitUntil(caches.keys().then(function (keys) {
     return Promise.all(keys.filter(function (key) {
@@ -10,7 +10,7 @@ self.addEventListener("fetch", function (event) {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
-  if (!/(?:catalog-data\.js|catalog\.js|styles\.css|api-config\.js|Vazirmatn\.ttf|catalog-details\/[^/]+\.js|catalog-cards\/[^/]+\.(?:json|js))$/.test(url.pathname)) return;
+  if (!/(?:catalog-data\.js|catalog\.js|styles\.css|api-config\.js|Vazirmatn\.ttf|catalog-details\/[^/]+\.js)$/.test(url.pathname)) return;
   event.respondWith(caches.open(CACHE).then(async function (cache) {
     const saved = await cache.match(event.request);
     if (saved) return saved;

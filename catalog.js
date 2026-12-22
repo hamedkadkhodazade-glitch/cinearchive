@@ -2,11 +2,10 @@ const works = Array.isArray(window.cineArchiveWorks) ? window.cineArchiveWorks :
 const API_URL = String(window.CINEARCHIVE_API_URL || "").replace(/\/+$/, "");
 const search = document.querySelector("#search");
 const sortControl = document.querySelector("#sort");
-const yearControl = document.querySelector("#year-filter");
 const SORT_PREFERENCE_KEY = "cinearchive.card-sort.v1";
 try {
   const savedSort = localStorage.getItem(SORT_PREFERENCE_KEY);
-  if (["year-desc", "added-desc", "relevance"].includes(savedSort)) sortControl.value = savedSort;
+  if (savedSort === "year-desc" || savedSort === "added-desc") sortControl.value = savedSort;
 } catch (_) {}
 const count = document.querySelector("#count");
 const grid = document.querySelector("#films");
@@ -27,7 +26,7 @@ function readLocalProfiles() {
         name: profile.name.slice(0, 70),
         cart: Array.isArray(profile.cart) ? profile.cart : [],
         cartVersion: Number(profile.cartVersion || 0),
-        requests: Array.isArray(profile.requests) ? profile.requests.slice(0, 50) : []
+        requests: []
       };
     }) : [];
   } catch (_) { return []; }
@@ -49,13 +48,9 @@ let activeCategory = "all";
 let currentPage = 1;
 const CARDS_PER_PAGE = 49;
 const detailLoads = new Map();
-const cardLoads = new Map();
-const normalizedTitleCache = new WeakMap();
-let renderRevision = 0;
-let renderController = null;
 let activeSeriesRequest = null;
 const categoryNames = [
-  ["all", "همهٔ آثار"], ["movies", "فیلم‌ها"], ["series", "سریال‌ها"], ["ongoing_series", "سریال‌های در حال انتشار"],
+  ["all", "همهٔ آثار"], ["ongoing_series", "سریال‌های در حال انتشار"],
   ["foreign_movies", "فیلم‌های خارجی"], ["iranian_movies", "فیلم‌های ایرانی"],
   ["foreign_series", "سریال‌های خارجی"], ["iranian_series", "سریال‌های ایرانی"],
   ["animation", "انیمیشن"], ["documentary", "مستندها"]
@@ -64,32 +59,8 @@ const categoryNames = [
 function normalize(text) {
   return String(text || "").normalize("NFKC").toLowerCase()
     .replace(/[يى]/g, "ی").replace(/ك/g, "ک")
-    .replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه")
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
-    .replace(/[\u200c\u200d]/g, " ")
-    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
-}
-function aliases(item) {
-  if (normalizedTitleCache.has(item)) return normalizedTitleCache.get(item);
-  const value = (Array.isArray(item.search_titles) ? item.search_titles : [item.title, item.title_en, item.original_title])
-    .map(normalize).filter(Boolean);
-  normalizedTitleCache.set(item, value);
-  return value;
-}
-function titleMatches(item, query) {
-  if (!query) return true;
-  const terms = query.split(" ").filter(Boolean);
-  return aliases(item).some(function (title) {
-    return title.includes(query) || terms.every(function (term) { return title.includes(term); });
-  });
-}
-function relevanceScore(item, query) {
-  if (!query) return 99;
-  const titles = aliases(item);
-  if (titles.some(function (title) { return title === query; })) return 0;
-  if (titles.some(function (title) { return title.startsWith(query); })) return 1;
-  if (titles.some(function (title) { return title.includes(query); })) return 2;
-  return 3;
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -127,28 +98,9 @@ function metaTags(item) {
   if (item.kind === "movie") meta.append(el("span", "", "فیلم"));
   return meta;
 }
-const REQUEST_STATUS_NAMES = {
-  received: "درخواست ثبت شد", searching: "در حال بررسی", ready: "آماده", dispatched: "ارسال شد",
-  unavailable: "قبلاً پیدا نشد", rejected: "بسته شد"
-};
-function requestState(item) {
-  for (const request of activeProfile?.requests || []) {
-    const found = (request.items || []).some(function (requested) {
-      return requested.id !== undefined && String(requested.id) === String(item.id);
-    });
-    if (found) {
-      const status = request.status || "received";
-      return { status: status, label: REQUEST_STATUS_NAMES[status] || "قبلاً درخواست شده", blocked: ["received", "searching", "ready", "dispatched"].includes(status) };
-    }
-  }
-  return null;
-}
 function requestLabel(item) {
-  const state = requestState(item);
-  if (state?.blocked) return state.label;
-  if (state && ["unavailable", "rejected"].includes(state.status)) return "درخواست دوباره";
-  if (item.kind === "series") return cart.has(String(item.id)) ? "ویرایش قسمت‌ها" : "درخواست";
-  return cart.has(String(item.id)) ? "حذف از درخواست" : "درخواست";
+  if (item.kind === "series") return cart.has(item.id) ? "ویرایش قسمت‌ها" : "درخواست";
+  return cart.has(item.id) ? "حذف از درخواست" : "درخواست";
 }
 function card(item) {
   const li = el("li", "film");
@@ -163,17 +115,13 @@ function card(item) {
   const details = el("button", "secondary card-details", "جزئیات");
   details.type = "button";
   details.addEventListener("click", function () { showDetail(item); });
-  const state = requestState(item);
-  const request = el("button", (cart.has(String(item.id)) ? "secondary" : "accent") + " card-request", requestLabel(item));
+  const request = el("button", (cart.has(item.id) ? "secondary" : "accent") + " card-request", requestLabel(item));
   request.type = "button";
   request.dataset.workId = String(item.id);
-  request.disabled = Boolean(state?.blocked);
   request.setAttribute("aria-label", requestLabel(item) + " «" + item.title + "»");
-  if (state) request.title = "وضعیت درخواست: " + state.label;
   request.addEventListener("click", function () { requestWork(item); });
   actions.append(details, request);
-  if (state) body.append(title, metaTags(item), summary, el("span", "request-state", "وضعیت درخواست: " + state.label), actions);
-  else body.append(title, metaTags(item), summary, actions);
+  body.append(title, metaTags(item), summary, actions);
   li.append(poster, body);
   return li;
 }
@@ -196,145 +144,35 @@ function compareByYear(a, b, descending) {
 }
 function selectedWorks() {
   const q = normalize(search.value);
-  const selectedYear = yearControl.value;
   const entries = works.filter(function (w) {
-    const itemCategories = w.categories || [];
-    const categoryOK = activeCategory === "all"
-      || (activeCategory === "movies" && (itemCategories.includes("iranian_movies") || itemCategories.includes("foreign_movies")))
-      || (activeCategory === "series" && (itemCategories.includes("iranian_series") || itemCategories.includes("foreign_series") || itemCategories.includes("ongoing_series")))
-      || itemCategories.includes(activeCategory);
-    const yearOK = !selectedYear || String(yearNumber(w.year) || "") === selectedYear;
-    return categoryOK && yearOK && titleMatches(w, q);
+    const categoryOK = activeCategory === "all" || (w.categories || []).includes(activeCategory);
+    const titles = Array.isArray(w.search_titles) ? w.search_titles : [w.title, w.title_en, w.original_title];
+    const titleOK = !q || titles.some(function (title) { return normalize(title).includes(q); });
+    return categoryOK && titleOK;
   });
   const mode = sortControl.value;
   if (mode === "year-asc") entries.sort(function (a, b) { return compareByYear(a, b, false); });
   else if (mode === "title") entries.sort(function (a, b) { return String(a.title || "").localeCompare(String(b.title || ""), "fa"); });
   else if (mode === "year-desc") entries.sort(function (a, b) { return compareByYear(a, b, true); });
-  else if (mode === "relevance" && q) entries.sort(function (a, b) {
-    return relevanceScore(a, q) - relevanceScore(b, q)
-      || String(b.added || "").localeCompare(String(a.added || ""))
-      || String(a.title || "").localeCompare(String(b.title || ""), "fa");
-  });
-  else if (mode !== "added-desc" || q) entries.sort(function (a, b) {
+  else entries.sort(function (a, b) {
     return String(b.added || "").localeCompare(String(a.added || "")) || String(a.title || "").localeCompare(String(b.title || ""), "fa");
   });
   return entries;
 }
-function loadCardFile(filename, signal) {
-  if (cardLoads.has(filename)) return Promise.resolve(cardLoads.get(filename));
-  const url = new URL(filename, document.baseURI);
-  if (window.CINEARCHIVE_DATA_VERSION) url.searchParams.set("v", window.CINEARCHIVE_DATA_VERSION);
-  if (location.protocol === "file:") {
-    if (signal.aborted) { const stopped = new Error("توقف بارگذاری"); stopped.name = "AbortError"; return Promise.reject(stopped); }
-    const script = document.createElement("script");
-    const scriptUrl = new URL(filename.replace(/\.json$/, ".js"), document.baseURI);
-    if (window.CINEARCHIVE_DATA_VERSION) scriptUrl.searchParams.set("v", window.CINEARCHIVE_DATA_VERSION);
-    script.src = scriptUrl.href;
-    return new Promise(function (resolve, reject) {
-      let complete = false;
-      const finish = function () {
-        if (complete) return;
-        complete = true;
-        clearTimeout(timer);
-        signal.removeEventListener("abort", abort);
-        script.remove();
-      };
-      const abort = function () { finish(); const stopped = new Error("توقف بارگذاری"); stopped.name = "AbortError"; reject(stopped); };
-      const timer = setTimeout(function () { finish(); reject(new Error("بارگذاری کارت طول کشید؛ دوباره تلاش کنید.")); }, 20000);
-      signal.addEventListener("abort", abort, { once: true });
-      script.onload = function () { finish(); const payload = window.cineArchiveCards || {}; cardLoads.set(filename, payload); resolve(payload); };
-      script.onerror = function () { finish(); reject(new Error("بارگذاری بخشی از فهرست ناموفق بود.")); };
-      document.head.appendChild(script);
-    });
-  }
-  const controller = new AbortController();
-  const abortCurrent = function () { controller.abort(); };
-  signal.addEventListener("abort", abortCurrent, { once: true });
-  const timer = setTimeout(function () { controller.abort(); }, 20000);
-  return fetch(url.href, { signal: controller.signal, cache: "force-cache" }).then(function (response) {
-    if (!response.ok) throw new Error("بارگذاری بخشی از فهرست ناموفق بود.");
-    return response.json();
-  }).then(function (payload) {
-    cardLoads.set(filename, payload);
-    return payload;
-  }).catch(function (error) {
-    if (signal.aborted) throw error;
-    if (controller.signal.aborted) throw new Error("پاسخ فهرست دیر رسید؛ اتصال را بررسی و دوباره تلاش کنید.");
-    throw error;
-  }).finally(function () {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", abortCurrent);
-  });
-}
-async function render() {
-  const retryButton = document.querySelector("#catalog-retry");
-  if (retryButton) retryButton.hidden = true;
-  const revision = ++renderRevision;
-  if (renderController) renderController.abort();
-  renderController = new AbortController();
-  const signal = renderController.signal;
+function render() {
   const matches = selectedWorks();
   const totalPages = Math.max(1, Math.ceil(matches.length / CARDS_PER_PAGE));
   currentPage = Math.min(currentPage, totalPages);
   count.textContent = number.format(matches.length) + " اثر";
-  const empty = document.querySelector("#empty");
-  empty.hidden = matches.length > 0;
-  grid.removeAttribute("aria-busy");
-  if (!matches.length) {
-    grid.replaceChildren();
-    empty.textContent = search.value.trim()
-      ? "برای «" + search.value.trim() + "» اثری پیدا نشد؛ عنوان فارسی، نام انگلیسی یا شکل کوتاه‌تری را امتحان کنید."
-      : "در این دسته و سال اثری پیدا نشد؛ فیلتر سال یا دسته را تغییر دهید.";
-  }
+  document.querySelector("#empty").hidden = matches.length > 0;
+  const batch = document.createDocumentFragment();
   const start = (currentPage - 1) * CARDS_PER_PAGE;
-  const pageItems = matches.slice(start, start + CARDS_PER_PAGE);
-  const pageStatus = document.querySelector("#page-status");
-  pageStatus.textContent = "صفحهٔ " + number.format(currentPage) + " از " + number.format(totalPages);
+  for (const item of matches.slice(start, start + CARDS_PER_PAGE)) batch.append(card(item));
+  grid.replaceChildren(batch);
+  document.querySelector("#page-status").textContent = "صفحهٔ " + number.format(currentPage) + " از " + number.format(totalPages);
   document.querySelector("#page-prev").disabled = currentPage <= 1;
   document.querySelector("#page-next").disabled = currentPage >= totalPages;
   document.querySelector("#pagination").hidden = matches.length <= CARDS_PER_PAGE;
-  if (!pageItems.length) return;
-
-  const files = [...new Set(pageItems.map(function (item) { return item.card_file; }).filter(Boolean))];
-  grid.setAttribute("aria-busy", "true");
-  grid.replaceChildren(el("li", "catalog-loading", "در حال بارگذاری کارت‌ها…"));
-  pageStatus.textContent += " · در حال بارگذاری";
-  try {
-    const payloads = await Promise.all(files.map(function (file) { return loadCardFile(file, signal); }));
-    if (revision !== renderRevision || signal.aborted) return;
-    const lookup = new Map();
-    payloads.forEach(function (payload) {
-      Object.keys(payload || {}).forEach(function (id) { lookup.set(String(id), payload[id]); });
-    });
-    const batch = document.createDocumentFragment();
-    for (const indexItem of pageItems) {
-      const cardItem = lookup.get(String(indexItem.id));
-      if (!cardItem) throw new Error("یکی از کارت‌های این صفحه در فهرست پیدا نشد.");
-      batch.append(card(Object.assign({}, indexItem, cardItem)));
-    }
-    grid.replaceChildren(batch);
-    grid.removeAttribute("aria-busy");
-    pageStatus.textContent = "صفحهٔ " + number.format(currentPage) + " از " + number.format(totalPages);
-    document.querySelector("#api-status").textContent = API_URL ? "درگاه آنلاین درخواست فعال است" : "ثبت آنلاین هنوز تنظیم نشده";
-    const retry = document.querySelector("#catalog-retry");
-    if (retry) retry.hidden = true;
-  } catch (error) {
-    if (error.name === "AbortError" || revision !== renderRevision) return;
-    grid.removeAttribute("aria-busy");
-    document.querySelector("#api-status").textContent = "بارگذاری کارت‌ها ناموفق بود؛ اتصال را بررسی کنید و دوباره تلاش کنید.";
-    const retry = document.querySelector("#catalog-retry");
-    if (retry) { retry.hidden = false; retry.onclick = function () { retry.hidden = true; render(); }; }
-  }
-}
-function populateYears() {
-  const years = [...new Set(works.map(function (item) { return yearNumber(item.year); }).filter(Boolean))]
-    .sort(function (a, b) { return b - a; });
-  years.forEach(function (year) {
-    const option = document.createElement("option");
-    option.value = String(year);
-    option.textContent = number.format(year);
-    yearControl.append(option);
-  });
 }
 function changePage(delta) {
   currentPage += delta;
@@ -445,8 +283,7 @@ function saveLocalProfiles() {
           (profile.cart || []).filter(function (item) { return item && item.id !== undefined; })
             .map(function (item) { return [String(item.id), item]; })
         )).values()),
-        cartVersion: Number(profile.cartVersion || 0),
-        requests: Array.isArray(profile.requests) ? profile.requests.slice(0, 50) : []
+        cartVersion: Number(profile.cartVersion || 0)
       };
     });
     localStorage.setItem(PROFILE_LIST_KEY, JSON.stringify(saved));
@@ -520,7 +357,6 @@ function setHistory(requests) {
   activeProfile.requests = Array.isArray(requests) ? requests : [];
   saveLocalProfiles();
   renderCustomerHistory(activeProfile.requests);
-  render();
 }
 function renderCustomerHistory(requests) {
   const section = document.querySelector("#customer-history-section");
@@ -656,32 +492,23 @@ function updateRequestButtons(id) {
     if (button.dataset.workId !== String(id)) return;
     const item = works.find(function (work) { return String(work.id) === String(id); });
     if (!item) return;
-    const state = requestState(item);
     const label = requestLabel(item);
     button.textContent = label;
-    button.disabled = Boolean(state?.blocked);
     button.setAttribute("aria-label", label + " «" + item.title + "»");
-    button.classList.toggle("accent", !cart.has(String(item.id)) && !state?.blocked);
-    button.classList.toggle("secondary", cart.has(String(item.id)) || Boolean(state?.blocked));
-    if (state) button.title = "وضعیت درخواست: " + state.label;
-    else button.removeAttribute("title");
+    button.classList.toggle("accent", !cart.has(item.id));
+    button.classList.toggle("secondary", cart.has(item.id));
   });
 }
 function requestWork(item) {
-  const state = requestState(item);
-  if (state?.blocked) {
-    announce("«" + item.title + "» قبلاً درخواست شده است؛ وضعیت فعلی: " + state.label + ".", true);
-    return;
-  }
   if (item.kind === "series") {
     showSeriesRequest(item);
     return;
   }
-  if (cart.has(String(item.id))) {
-    cart.delete(String(item.id));
+  if (cart.has(item.id)) {
+    cart.delete(item.id);
     announce("«" + item.title + "» از فهرست درخواست حذف شد.", true);
   } else {
-    cart.set(String(item.id), { id: item.id, title: item.title, kind: item.kind, seasons: [] });
+    cart.set(item.id, { id: item.id, title: item.title, kind: item.kind, seasons: [] });
     announce("«" + item.title + "» به فهرست درخواست اضافه شد.", true);
   }
   setCartCount();
@@ -816,8 +643,7 @@ function saveSeriesSelection() {
     return;
   }
   const item = activeSeriesRequest;
-  if (requestState(item)?.blocked) { setStatus(document.querySelector("#series-request-message"), "این سریال قبلاً درخواست شده است.", false); return; }
-  cart.set(String(item.id), { id: item.id, title: item.title, kind: "series", seasons: seasons });
+  cart.set(item.id, { id: item.id, title: item.title, kind: "series", seasons: seasons });
   setCartCount();
   updateRequestButtons(item.id);
   persistCart();
@@ -827,8 +653,7 @@ function saveSeriesSelection() {
 function requestWholeSeries() {
   if (!activeSeriesRequest) return;
   const item = activeSeriesRequest;
-  if (requestState(item)?.blocked) { setStatus(document.querySelector("#series-request-message"), "این سریال قبلاً درخواست شده است.", false); return; }
-  cart.set(String(item.id), { id: item.id, title: item.title, kind: "series", seasons: [] });
+  cart.set(item.id, { id: item.id, title: item.title, kind: "series", seasons: [] });
   setCartCount();
   updateRequestButtons(item.id);
   persistCart();
@@ -880,11 +705,7 @@ document.querySelector("#request-form").addEventListener("submit", function (eve
   event.preventDefault();
   const form = event.currentTarget;
   const message = document.querySelector("#request-message");
-  for (const [id, item] of Array.from(cart.entries())) {
-    if (requestState(item)?.blocked) cart.delete(id);
-  }
-  setCartCount();
-  if (!cart.size) { setStatus(message, "اثرهای این فهرست قبلاً درخواست شده‌اند؛ وضعیتشان روی کارت‌ها نمایش داده می‌شود.", false); persistCart(); return; }
+  if (!cart.size) { setStatus(message, "ابتدا اثر یا قسمت‌های موردنظر را انتخاب کنید.", false); return; }
   const data = Object.fromEntries(new FormData(form).entries());
   data.name = activeProfile?.name || "";
   data.type = "catalog";
@@ -946,20 +767,15 @@ document.querySelector("#track-open").addEventListener("click", function () { do
 let searchTimer = 0;
 search.addEventListener("input", function () {
   clearTimeout(searchTimer);
-  currentPage = 1;
-  if (renderController) renderController.abort();
-  renderRevision++;
-  searchTimer = setTimeout(function () { render(); }, 180);
+  searchTimer = setTimeout(function () { currentPage = 1; render(); }, 180);
 });
 sortControl.addEventListener("change", function () {
   currentPage = 1;
   try { localStorage.setItem(SORT_PREFERENCE_KEY, sortControl.value); } catch (_) {}
   render();
 });
-yearControl.addEventListener("change", function () { currentPage = 1; render(); });
 document.querySelector("#page-prev").addEventListener("click", function () { changePage(-1); });
 document.querySelector("#page-next").addEventListener("click", function () { changePage(1); });
-populateYears();
 categories();
 render();
 document.querySelector("#api-status").textContent = API_URL ? "درگاه آنلاین درخواست فعال است" : "ثبت آنلاین هنوز تنظیم نشده";
