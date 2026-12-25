@@ -15,15 +15,17 @@
           if (version) url.searchParams.set("v", version);
           script.src = url.href;
           script.async = true;
-          script.onload = resolve;
-          script.onerror = function () { reject(new Error(filename)); };
+          var timer = setTimeout(function () { script.remove(); reject(new Error(filename)); }, 20000);
+          script.onload = function () { clearTimeout(timer); resolve(); };
+          script.onerror = function () { clearTimeout(timer); reject(new Error(filename)); };
           document.head.appendChild(script);
         });
       }
 
       function setupStickyCatalog() {
         var shell = document.getElementById("catalog-sticky");
-        if (!shell) return;
+        if (!shell || shell.dataset.stickyReady) return;
+        shell.dataset.stickyReady = "true";
         var compactAt = 72;
         function updateCompactState() {
           var compact = window.matchMedia("(max-width: 720px)").matches && window.scrollY > compactAt;
@@ -34,14 +36,18 @@
         updateCompactState();
       }
 
+      function loadManifest() {
+        if (location.protocol === "file:") return Promise.resolve({ version: "" });
+        var controller = new AbortController();
+        var timer = setTimeout(function () { controller.abort(); }, 20000);
+        return fetch("catalog-manifest.json", { cache: "no-store", signal: controller.signal }).then(function (response) {
+          if (!response.ok) throw new Error("catalog-manifest.json");
+          return response.json();
+        }).finally(function () { clearTimeout(timer); });
+      }
       function start() {
         setupStickyCatalog();
-        var manifest = location.protocol === "file:"
-          ? Promise.resolve({ version: "" })
-          : fetch("catalog-manifest.json", { cache: "no-store" }).then(function (response) {
-              if (!response.ok) throw new Error("catalog-manifest.json");
-              return response.json();
-            });
+        var manifest = loadManifest();
         manifest.then(function (info) {
           window.CINEARCHIVE_DATA_VERSION = info.version || "";
           var stylesheet = document.querySelector('link[rel="stylesheet"]');
@@ -50,15 +56,19 @@
             .then(function () { return loadScript("catalog-data.js", info.version); })
             .then(function () { return loadScript("catalog.js", info.version); });
         }).then(function () {
+          var retry = document.getElementById("catalog-retry");
+          if (retry) retry.hidden = true;
           if ("serviceWorker" in navigator && location.protocol === "https:") {
             navigator.serviceWorker.register("service-worker.js").catch(function () {});
           }
         }).catch(function () {
           var status = document.getElementById("api-status");
+          var retry = document.getElementById("catalog-retry");
           if (status) {
-            status.textContent = "بارگذاری فهرست ناموفق بود؛ اتصال اینترنت را بررسی و صفحه را دوباره بارگذاری کنید.";
+            status.textContent = "بارگذاری فهرست ناموفق بود؛ اتصال را بررسی کنید و دوباره تلاش کنید.";
             status.setAttribute("role", "alert");
           }
+          if (retry) { retry.hidden = false; retry.onclick = start; }
         });
       }
 
@@ -94,10 +104,12 @@
       <nav id="categories" aria-label="دسته‌بندی آثار"></nav>
       <div class="list-heading">
         <p id="count" role="status"></p>
+        <label>سال ساخت<select id="year-filter" aria-label="فیلتر سال ساخت"><option value="">همهٔ سال‌ها</option></select></label>
         <label>مرتب‌سازی
           <select id="sort">
             <option value="added-desc" selected>زمان اضافه‌شدن</option>
             <option value="year-desc">سال ساخت</option>
+            <option value="relevance">ارتباط با جست‌وجو</option>
           </select>
         </label>
       </div>
@@ -109,7 +121,7 @@
       <span id="page-status" aria-live="polite"></span>
       <button id="page-next" class="secondary" type="button">صفحهٔ بعد</button>
     </nav>
-    <p id="empty" hidden>اثری با این جست‌وجو پیدا نشد.</p>
+    <p id="empty" hidden></p>
     <noscript>برای نمایش فهرست، جاوااسکریپت مرورگر را فعال کنید.</noscript>
   </main>
 
@@ -190,6 +202,6 @@
     </form>
     <p id="tracking-message" role="status"></p>
   </dialog>
-  <footer><span>فهرست عمومی Kadkhoda Media Manager</span><a class="privacy-link" href="privacy.html">حریم خصوصی</a><span id="api-status">در حال بارگذاری فهرست…</span></footer>
+  <footer><span>فهرست عمومی Kadkhoda Media Manager</span><a class="privacy-link" href="privacy.html">حریم خصوصی</a><span id="api-status" role="status">در حال بارگذاری فهرست…</span><button id="catalog-retry" class="secondary" type="button" hidden>تلاش دوباره</button></footer>
 </body>
 </html>
