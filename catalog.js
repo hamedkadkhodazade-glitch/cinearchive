@@ -55,7 +55,7 @@ let renderRevision = 0;
 let renderController = null;
 let activeSeriesRequest = null;
 const categoryNames = [
-  ["all", "همهٔ آثار"], ["movies", "فیلم‌ها"], ["series", "سریال‌ها"], ["ongoing_series", "سریال‌های در حال انتشار"],
+  ["all", "همهٔ آثار"], ["ongoing_series", "سریال‌های در حال انتشار"],
   ["foreign_movies", "فیلم‌های خارجی"], ["iranian_movies", "فیلم‌های ایرانی"],
   ["foreign_series", "سریال‌های خارجی"], ["iranian_series", "سریال‌های ایرانی"],
   ["animation", "انیمیشن"], ["documentary", "مستندها"]
