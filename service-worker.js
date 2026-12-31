@@ -1,4 +1,4 @@
-const CACHE = "cinearchive-public-v4";
+const CACHE = "cinearchive-public-v5";
 self.addEventListener("activate", function (event) {
   event.waitUntil(caches.keys().then(function (keys) {
     return Promise.all(keys.filter(function (key) {
